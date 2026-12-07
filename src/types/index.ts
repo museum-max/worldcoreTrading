@@ -26,9 +26,7 @@ export interface MarketAsset {
   sparkline: number[];
 }
 
-export interface TradeOrder {
-  id: number;
-  userId?: number;
+export interface Trade {
   userUid: string;
   symbol: string;
   type: 'market' | 'limit';
@@ -39,6 +37,12 @@ export interface TradeOrder {
   status: 'filled' | 'open' | 'cancelled';
   pnl?: string;
   ctContractAddress?: string;
+  createdAt?: string;
+}
+
+export interface TradeOrder extends Trade {
+  id: string | number;
+  userId?: number;
   createdAt: string;
 }
 
@@ -64,7 +68,7 @@ export interface AdminLogItem {
 }
 
 export interface PriceAlert {
-  id: number;
+  id: string | number;
   userId?: number;
   userUid: string;
   symbol: string;
@@ -91,8 +95,7 @@ export type PageView =
   | 'about'
   | 'alerts'
   | 'nfts'
-  | 'token'
-  | 'reown-pay';
+  | 'token';
 
 export interface NftItem {
   id: string;
@@ -205,5 +208,22 @@ export interface CtStakeRecord {
   unlockAt: string;
   lastClaimAt: string;
   unstakedAt?: string;
+  updatedAt: string;
+}
+
+export interface TotpSecurityConfig {
+  uid: string;
+  enabled: boolean;
+  secret: string;
+  issuer: string;
+  accountLabel: string;
+  algorithm: 'SHA1' | 'SHA256';
+  digits: 6;
+  period: 30;
+  highValueThresholdUsd: number;
+  enforceOnLogin: boolean;
+  enforceOnHighValueTrades: boolean;
+  backupCodeHashes?: string[];
+  verifiedAt?: string;
   updatedAt: string;
 }

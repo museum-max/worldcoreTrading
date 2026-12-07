@@ -83,9 +83,9 @@ service cloud.firestore {
         data.symbol is string && data.symbol.size() > 0 && data.symbol.size() <= 32 &&
         data.type in ['market', 'limit'] &&
         data.side in ['buy', 'sell'] &&
-        data.price is string && data.price.size() <= 32 &&
-        data.amount is string && data.amount.size() <= 32 &&
-        data.total is string && data.total.size() <= 32 &&
+        data.price is string && data.price.size() > 0 && data.price.size() <= 32 &&
+        data.amount is string && data.amount.size() > 0 && data.amount.size() <= 32 &&
+        data.total is string && data.total.size() > 0 && data.total.size() <= 32 &&
         data.status in ['filled', 'open', 'cancelled'] &&
         (!('pnl' in data) || (data.pnl is string && data.pnl.size() <= 32)) &&
         (!('ctContractAddress' in data) || (data.ctContractAddress is string && data.ctContractAddress.size() <= 64)) &&
@@ -197,6 +197,53 @@ service cloud.firestore {
         data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
     }
 
+    function isValidUserTotpSecurity(data) {
+      return data.keys().hasAll([
+          'uid',
+          'enabled',
+          'secret',
+          'issuer',
+          'accountLabel',
+          'algorithm',
+          'digits',
+          'period',
+          'highValueThresholdUsd',
+          'enforceOnLogin',
+          'enforceOnHighValueTrades',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'enabled',
+          'secret',
+          'issuer',
+          'accountLabel',
+          'algorithm',
+          'digits',
+          'period',
+          'highValueThresholdUsd',
+          'enforceOnLogin',
+          'enforceOnHighValueTrades',
+          'backupCodeHashes',
+          'verifiedAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
+        data.enabled is bool &&
+        data.secret is string && data.secret.size() >= 16 && data.secret.size() <= 128 && data.secret.matches('^[A-Z2-7]+=*$') &&
+        data.issuer is string && data.issuer.size() > 0 && data.issuer.size() <= 64 &&
+        data.accountLabel is string && data.accountLabel.size() > 0 && data.accountLabel.size() <= 256 &&
+        data.algorithm in ['SHA1', 'SHA256'] &&
+        data.digits is int && data.digits == 6 &&
+        data.period is int && data.period == 30 &&
+        data.highValueThresholdUsd is number && data.highValueThresholdUsd >= 0 && data.highValueThresholdUsd <= 100000000 &&
+        data.enforceOnLogin is bool &&
+        data.enforceOnHighValueTrades is bool &&
+        (!('backupCodeHashes' in data) || (data.backupCodeHashes is list && data.backupCodeHashes.size() <= 12)) &&
+        (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 64)) &&
+        data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+    }
+
     // Users collection (PII isolated to owner & admin; non-admins blocked from escalating role)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -216,6 +263,23 @@ service cloud.firestore {
           (isOwner(userId) && !incoming().diff(existing()).affectedKeys().hasAny(['role']))
         );
       allow delete: if isValidId(userId) && isAdmin();
+
+      // Strictly owner-only TOTP 2FA secret and hashed backup recovery codes (never exposed to others)
+      match /security/{securityId} {
+        allow get: if isValidId(userId) && securityId == 'totp' && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId) &&
+          securityId == 'totp' &&
+          isOwner(userId) &&
+          isValidUserTotpSecurity(incoming()) &&
+          incoming().uid == userId;
+        allow update: if isValidId(userId) &&
+          securityId == 'totp' &&
+          isOwner(userId) &&
+          isValidUserTotpSecurity(incoming()) &&
+          incoming().uid == existing().uid;
+        allow delete: if isValidId(userId) && securityId == 'totp' && isOwner(userId);
+      }
     }
 
     // Administrator privilege registry (strictly admin-only management)
@@ -234,7 +298,19 @@ service cloud.firestore {
       allow get: if isValidId(tradeId) && isSignedIn() && (existing().userUid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().userUid == request.auth.uid || isAdmin());
       allow create: if isValidId(tradeId) && isSignedIn() && isValidTrade(incoming()) && incoming().userUid == request.auth.uid;
-      allow update: if isValidId(tradeId) && isValidTrade(incoming()) && isAdmin();
+      allow update: if isValidId(tradeId) &&
+        isSignedIn() &&
+        isValidTrade(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            existing().userUid == request.auth.uid &&
+            existing().status == 'open' &&
+            incoming().status == 'cancelled' &&
+            incoming().userUid == existing().userUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          )
+        );
       allow delete: if isValidId(tradeId) && isAdmin();
     }
 

@@ -1,4 +1,6 @@
 import express from 'express';
+import fs from 'fs';
+import path from 'path';
 import { Type, ThinkingLevel } from '@google/genai';
 import { requireAuth, requireAdmin, optionalAuth, AuthRequest } from '../middleware/auth.ts';
 import {
@@ -37,7 +39,18 @@ import { getGeminiClient } from './gemini.ts';
 import { getFallbackNews } from './newsFallback.ts';
 import { getFallbackSentiment } from '../data/fallbackSentiment.ts';
 import { NFT_CATALOG } from '../data/nftCatalog.ts';
-import { CORETOKEN_SPEC, CORETOKEN_ERC20_ABI, REOWN_WALLETCONNECT_PAY } from '../config/coreTokenContract.ts';
+import {
+  CORETOKEN_SPEC,
+  CORETOKEN_ERC20_ABI,
+  CORETOKEN_SOLIDITY_SOURCE,
+  CORETOKEN_COMPILER_METADATA,
+  isValidEthereumAddress,
+  toChecksumAddress,
+  encodeConstructorAddressArg,
+  evaluateCoreTokenSpecChecks,
+  verifySepoliaContractDirectRpc,
+  fetchSepoliaChainTelemetryDirectRpc,
+} from '../config/coreTokenContract.ts';
 import { isCtTradeSymbol } from '../utils/ctContractAddress.ts';
 
 export const apiRouter = express.Router();
@@ -378,7 +391,7 @@ apiRouter.get('/token/coretoken', (_req, res) => {
   const ctMarket = INITIAL_MARKETS['CT/USDT'];
   res.json({
     ...CORETOKEN_SPEC,
-    walletConnectReown: REOWN_WALLETCONNECT_PAY,
+    compilerMetadata: CORETOKEN_COMPILER_METADATA,
     abiSummary: CORETOKEN_ERC20_ABI.map((item) => ({
       name: 'name' in item ? item.name : 'constructor',
       type: item.type,
@@ -386,6 +399,177 @@ apiRouter.get('/token/coretoken', (_req, res) => {
     })),
     market: ctMarket,
   });
+});
+
+function readFlattenedCoreTokenSource(): string {
+  const flattenedPath = path.resolve(process.cwd(), 'CoreToken_flattened.sol');
+  if (fs.existsSync(flattenedPath)) {
+    return fs.readFileSync(flattenedPath, 'utf-8');
+  }
+  return CORETOKEN_SOLIDITY_SOURCE;
+}
+
+// Serve flattened Solidity source for Etherscan / Sourcify contract verification
+apiRouter.get('/token/coretoken/flattened', (req, res) => {
+  try {
+    const source = readFlattenedCoreTokenSource();
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    if (isDownload) {
+      res.setHeader('Content-Disposition', 'attachment; filename="CoreToken_flattened.sol"');
+    }
+    res.send(source);
+  } catch (error: any) {
+    console.error('Error reading flattened CoreToken source:', error);
+    res.status(500).json({ error: error.message || 'Failed to read CoreToken_flattened.sol' });
+  }
+});
+
+// Return complete compiler settings, flattened Solidity, ABI, and ABI-encoded constructor args
+apiRouter.get('/token/coretoken/verification-bundle', (req, res) => {
+  try {
+    const rawTreasury =
+      typeof req.query.treasury === 'string' ? req.query.treasury.trim() : '';
+    if (rawTreasury && !isValidEthereumAddress(rawTreasury)) {
+      return res.status(400).json({ error: 'Invalid Ethereum treasury address format.' });
+    }
+
+    const treasuryAddress = rawTreasury
+      ? toChecksumAddress(rawTreasury)
+      : CORETOKEN_SPEC.treasuryAddress;
+    const constructorArgumentsAbiEncoded = encodeConstructorAddressArg(treasuryAddress);
+    const flattenedSourceCode = readFlattenedCoreTokenSource();
+
+    res.json({
+      success: true,
+      contractName: CORETOKEN_COMPILER_METADATA.contractName,
+      compiler: CORETOKEN_COMPILER_METADATA,
+      chain: {
+        chainId: CORETOKEN_SPEC.chain.chainId,
+        name: CORETOKEN_SPEC.chain.name,
+        explorerUrl: CORETOKEN_SPEC.chain.explorerUrl,
+      },
+      defaultContractAddress: CORETOKEN_SPEC.contractAddress,
+      treasuryAddress,
+      constructorArgumentsAbiEncoded,
+      abi: CORETOKEN_ERC20_ABI,
+      sourceCode: CORETOKEN_SOLIDITY_SOURCE,
+      flattenedSourceCode,
+      verificationLinks: {
+        etherscanVerify: `${CORETOKEN_SPEC.chain.explorerUrl}/verifyContract`,
+        sourcifyLookup: 'https://sourcify.dev/#/lookup',
+      },
+    });
+  } catch (error: any) {
+    console.error('Error building CoreToken verification bundle:', error);
+    res.status(500).json({ error: error.message || 'Failed to build verification bundle' });
+  }
+});
+
+async function lookupEtherscanSepoliaSource(checksumAddress: string): Promise<{
+  verified: boolean | null;
+  contractName: string | null;
+  compilerVersion: string | null;
+}> {
+  const apiKey = process.env.ETHERSCAN_API_KEY?.trim();
+  if (!apiKey) {
+    return { verified: null, contractName: null, compilerVersion: null };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const url = `https://api.etherscan.io/v2/api?chainid=11155111&module=contract&action=getsourcecode&address=${checksumAddress}&apikey=${encodeURIComponent(apiKey)}`;
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) {
+      return { verified: null, contractName: null, compilerVersion: null };
+    }
+    const json = await response.json().catch(() => null);
+    const entry = Array.isArray(json?.result) ? json.result[0] : null;
+    if (!entry) {
+      return { verified: null, contractName: null, compilerVersion: null };
+    }
+    const hasSource =
+      typeof entry.SourceCode === 'string' && entry.SourceCode.trim().length > 0;
+    return {
+      verified: hasSource,
+      contractName: entry.ContractName ? String(entry.ContractName) : null,
+      compilerVersion: entry.CompilerVersion ? String(entry.CompilerVersion) : null,
+    };
+  } catch {
+    return { verified: null, contractName: null, compilerVersion: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Server-side Ethereum Sepolia contract verification (JSON-RPC + Sourcify v2 + optional Etherscan + Spec Parity)
+apiRouter.get('/token/sepolia/verify', async (req, res) => {
+  try {
+    const rawAddress =
+      typeof req.query.address === 'string' ? req.query.address.trim() : '';
+    const rawTreasury =
+      typeof req.query.treasury === 'string' ? req.query.treasury.trim() : '';
+
+    if (!isValidEthereumAddress(rawAddress)) {
+      return res.status(400).json({
+        error: 'Valid 0x Ethereum contract address (42 hex characters) is required.',
+      });
+    }
+    if (rawTreasury && !isValidEthereumAddress(rawTreasury)) {
+      return res.status(400).json({
+        error: 'Invalid Ethereum treasury address format.',
+      });
+    }
+
+    const checksumAddress = toChecksumAddress(rawAddress);
+    const [verification, etherscan] = await Promise.all([
+      verifySepoliaContractDirectRpc(rawAddress, rawTreasury || null, 'server'),
+      lookupEtherscanSepoliaSource(checksumAddress),
+    ]);
+
+    const enriched = {
+      ...verification,
+      etherscanVerified: etherscan.verified,
+      etherscanContractName: etherscan.contractName,
+      etherscanCompilerVersion: etherscan.compilerVersion,
+      specChecks: evaluateCoreTokenSpecChecks({
+        validEip55Checksum: verification.validEip55Checksum,
+        hasBytecode: verification.hasBytecode,
+        name: verification.name,
+        symbol: verification.symbol,
+        decimals: verification.decimals,
+        totalSupplyRaw: verification.totalSupplyRaw,
+        maxSupplyRaw: verification.maxSupplyRaw,
+        sourcifyStatus: verification.sourcifyStatus,
+        etherscanVerified: etherscan.verified,
+      }),
+    };
+
+    res.json(enriched);
+  } catch (error: any) {
+    console.error('Error verifying Sepolia contract:', error);
+    res.status(500).json({ error: error.message || 'Failed to verify Sepolia contract' });
+  }
+});
+
+// Server-side Ethereum Sepolia telemetry proxy
+apiRouter.get('/token/sepolia/telemetry', async (req, res) => {
+  try {
+    const rawAddress =
+      typeof req.query.address === 'string' ? req.query.address.trim() : '';
+    if (rawAddress && !isValidEthereumAddress(rawAddress)) {
+      return res.status(400).json({ error: 'Invalid Ethereum contract address format.' });
+    }
+    const target = rawAddress
+      ? toChecksumAddress(rawAddress)
+      : CORETOKEN_SPEC.contractAddress;
+    const telemetry = await fetchSepoliaChainTelemetryDirectRpc(target);
+    res.json(telemetry);
+  } catch (error: any) {
+    console.error('Error fetching Sepolia telemetry:', error);
+    res.status(500).json({ error: error.message || 'Failed to fetch Sepolia telemetry' });
+  }
 });
 
 // Get the authenticated user's deterministic CT trading contract address (if assigned or backfilled)

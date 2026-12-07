@@ -14,7 +14,7 @@ import {
 
 export const HistoryPage: React.FC = () => {
   const { user, loading: authLoading, getAuthHeader } = useAuth();
-  const { orders, markets, addToast } = useTrading();
+  const { orders, markets, addToast, cancelOrder } = useTrading();
   const [filterSide, setFilterSide] = useState<'all' | 'buy' | 'sell'>('all');
   const [search, setSearch] = useState<string>('');
   const [startDate, setStartDate] = useState<string>('');
@@ -22,7 +22,7 @@ export const HistoryPage: React.FC = () => {
   const [includeExtras, setIncludeExtras] = useState<boolean>(true);
   const [claimedRewards, setClaimedRewards] = useState<ClaimedRewardRecord[]>([]);
   const [userNfts, setUserNfts] = useState<UserNft[]>([]);
-  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<string | number | null>(null);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -419,15 +419,28 @@ export const HistoryPage: React.FC = () => {
                       ${parseFloat(ord.total).toLocaleString()}
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] uppercase ${
-                          ord.status === 'filled'
-                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                            : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-                        }`}
-                      >
-                        {ord.status}
-                      </span>
+                      <div className="inline-flex items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] uppercase ${
+                            ord.status === 'filled'
+                              ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                              : ord.status === 'cancelled'
+                              ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                              : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                          }`}
+                        >
+                          {ord.status}
+                        </span>
+                        {ord.status === 'open' && typeof ord.id === 'string' && (
+                          <button
+                            type="button"
+                            onClick={() => void cancelOrder(ord.id)}
+                            className="px-2 py-0.5 rounded text-[10px] bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

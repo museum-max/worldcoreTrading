@@ -225,7 +225,7 @@ export const PortfolioPage: React.FC = () => {
       if (data.user?.demoUsdBalance !== undefined) {
         updateBalancesLocally({ demoUsdBalance: data.user.demoUsdBalance });
 
-        if (firebaseUser && user?.uid) {
+        if (firebaseUser?.uid && user?.uid === firebaseUser.uid) {
           try {
             await setDoc(
               doc(firestoreDb, 'users', user.uid),
@@ -330,7 +330,7 @@ export const PortfolioPage: React.FC = () => {
               ${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </span>
             <span className="text-xs font-mono text-gray-400 mt-1 block">
-              {((usdBalance / totalPortfolioValue) * 100).toFixed(1)}% of Portfolio
+              {((usdBalance / safeTotal) * 100).toFixed(1)}% of Portfolio
             </span>
           </div>
         </div>
@@ -392,17 +392,17 @@ export const PortfolioPage: React.FC = () => {
           <div className="w-full h-4 rounded-full bg-[#161F30] overflow-hidden flex mb-4">
             <div
               className="bg-emerald-500 h-full transition-all duration-500"
-              style={{ width: `${(usdBalance / totalPortfolioValue) * 100}%` }}
+              style={{ width: `${(usdBalance / safeTotal) * 100}%` }}
               title="Simulated USD"
             />
             <div
               className="bg-[#D4AF37] h-full transition-all duration-500"
-              style={{ width: `${(ctValue / totalPortfolioValue) * 100}%` }}
+              style={{ width: `${(ctValue / safeTotal) * 100}%` }}
               title="CoreToken (CT)"
             />
             <div
               className="bg-sky-500 h-full transition-all duration-500"
-              style={{ width: `${(ethValue / totalPortfolioValue) * 100}%` }}
+              style={{ width: `${(ethValue / safeTotal) * 100}%` }}
               title="Ethereum (ETH)"
             />
           </div>
@@ -413,7 +413,7 @@ export const PortfolioPage: React.FC = () => {
               <div>
                 <span className="text-gray-400 block">Paper USD</span>
                 <span className="font-bold text-white">
-                  {((usdBalance / totalPortfolioValue) * 100).toFixed(1)}%
+                  {((usdBalance / safeTotal) * 100).toFixed(1)}%
                 </span>
               </div>
             </div>
@@ -422,7 +422,7 @@ export const PortfolioPage: React.FC = () => {
               <div>
                 <span className="text-gray-400 block">CoreToken (CT)</span>
                 <span className="font-bold text-white">
-                  {((ctValue / totalPortfolioValue) * 100).toFixed(1)}%
+                  {((ctValue / safeTotal) * 100).toFixed(1)}%
                 </span>
               </div>
             </div>
@@ -431,7 +431,7 @@ export const PortfolioPage: React.FC = () => {
               <div>
                 <span className="text-gray-400 block">Ethereum (ETH)</span>
                 <span className="font-bold text-white">
-                  {((ethValue / totalPortfolioValue) * 100).toFixed(1)}%
+                  {((ethValue / safeTotal) * 100).toFixed(1)}%
                 </span>
               </div>
             </div>

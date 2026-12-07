@@ -35,7 +35,7 @@ import { firestoreDb } from '../lib/firebase.ts';
 const USER_NFTS_STORAGE_KEY = 'worlcore_user_nfts_';
 
 export const NftVaultPage: React.FC = () => {
-  const { user, getAuthHeader, updateBalancesLocally } = useAuth();
+  const { user, firebaseUser, getAuthHeader, updateBalancesLocally } = useAuth();
   const { addToast, resetBalances, setAuthModalOpen } = useTrading();
 
   const [activeTab, setActiveTab] = useState<'catalog' | 'my_nfts'>('catalog');
@@ -138,27 +138,51 @@ export const NftVaultPage: React.FC = () => {
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.error || 'Purchase failed');
+        addToast('error', 'Acquisition Rejected', errorData.error || 'Server rejected NFT acquisition request.');
+        return;
       }
 
       const data = await res.json();
       const newUserNft: UserNft = data.userNft;
 
       // Update local balances immediately
+      const nextCt = (currentCt - purchaseNft.priceCt).toFixed(2);
+      const nextEth = (currentEth - purchaseNft.priceEth).toFixed(4);
       if (purchaseCurrency === 'CT') {
-        updateBalancesLocally({ demoCtBalance: (currentCt - purchaseNft.priceCt).toFixed(2) });
+        updateBalancesLocally({ demoCtBalance: nextCt });
       } else {
-        updateBalancesLocally({ demoEthBalance: (currentEth - purchaseNft.priceEth).toFixed(4) });
+        updateBalancesLocally({ demoEthBalance: nextEth });
       }
 
-      // Sync with Firestore if active
+      // Sync with Firestore only when authenticated Firebase user owns this record (match strict schema keys)
       try {
-        if (user.uid) {
+        if (firebaseUser?.uid && firebaseUser.uid === newUserNft.userUid) {
           const nftDocRef = doc(firestoreDb, 'user_nfts', newUserNft.id);
           await setDoc(nftDocRef, {
-            ...newUserNft,
-            timestamp: new Date().toISOString(),
+            userUid: newUserNft.userUid,
+            tokenId: newUserNft.tokenId,
+            name: newUserNft.name,
+            edition: newUserNft.edition,
+            collection: newUserNft.collection,
+            image: newUserNft.image,
+            rarity: newUserNft.rarity,
+            pricePaid: newUserNft.pricePaid,
+            currency: newUserNft.currency,
+            txHash: newUserNft.txHash,
+            ownerAddress: newUserNft.ownerAddress,
+            acquiredAt: newUserNft.acquiredAt,
           });
+          await setDoc(
+            doc(firestoreDb, 'users', firebaseUser.uid),
+            {
+              uid: firebaseUser.uid,
+              ...(purchaseCurrency === 'CT'
+                ? { demoCtBalance: nextCt }
+                : { demoEthBalance: nextEth }),
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          );
         }
       } catch (firestoreErr) {
         console.warn('Firestore NFT backup notice:', firestoreErr);
@@ -184,37 +208,11 @@ export const NftVaultPage: React.FC = () => {
       addToast('success', 'Relic Acquired!', `Successfully minted ${newUserNft.name}`);
     } catch (err: any) {
       console.error('Purchase error:', err);
-      // Client-side demo fallback if offline
-      const pricePaid = purchaseCurrency === 'CT' ? `${purchaseNft.priceCt} CT` : `${purchaseNft.priceEth} ETH`;
-      const fallbackNft: UserNft = {
-        id: `nft_${Date.now()}`,
-        userUid: user.uid,
-        tokenId: purchaseNft.tokenId,
-        name: purchaseNft.name,
-        edition: purchaseNft.edition,
-        collection: purchaseNft.collection,
-        image: purchaseNft.image,
-        rarity: purchaseNft.rarity,
-        pricePaid,
-        currency: purchaseCurrency,
-        txHash: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
-        ownerAddress: user.walletAddress || '0x71C934eA8451b68233C29158309530f9A9370210',
-        acquiredAt: new Date().toISOString(),
-      };
-
-      if (purchaseCurrency === 'CT') {
-        updateBalancesLocally({ demoCtBalance: Math.max(0, currentCt - purchaseNft.priceCt).toFixed(2) });
-      } else {
-        updateBalancesLocally({ demoEthBalance: Math.max(0, currentEth - purchaseNft.priceEth).toFixed(4) });
-      }
-
-      const updatedList = [fallbackNft, ...userNfts];
-      setUserNfts(updatedList);
-      saveUserNftsLocally(updatedList);
-
-      setPurchaseSuccessItem(fallbackNft);
-      setPurchaseNft(null);
-      addToast('success', 'Relic Acquired!', `Successfully minted ${fallbackNft.name}`);
+      addToast(
+        'error',
+        'Purchase Failed',
+        err?.message || 'Unable to reach settlement server. Please retry.'
+      );
     } finally {
       setIsPurchasing(false);
     }

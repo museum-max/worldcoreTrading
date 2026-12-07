@@ -16,7 +16,6 @@ import {
   Info,
   Bell,
   Gem,
-  Link2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTrading } from '../context/TradingContext.tsx';
@@ -48,7 +47,6 @@ export const Navbar: React.FC = () => {
     { id: 'alerts', label: 'Alerts', icon: <Bell className="w-4 h-4 text-[#D4AF37]" />, badge: unreadAlertsCount > 0 ? `${unreadAlertsCount}` : undefined },
     { id: 'portfolio', label: 'Portfolio', icon: <Wallet className="w-4 h-4" /> },
     { id: 'token', label: 'CT Token', icon: <Coins className="w-4 h-4 text-[#D4AF37]" />, badge: 'ERC-20' },
-    { id: 'reown-pay', label: 'Reown Pay', icon: <Link2 className="w-4 h-4 text-sky-400" /> },
     { id: 'rewards', label: 'CT Rewards', icon: <Sparkles className="w-4 h-4 text-[#D4AF37]" /> },
     { id: 'nfts', label: 'NFT Vault', icon: <Gem className="w-4 h-4 text-[#D4AF37]" />, badge: 'NEW' },
     { id: 'watchlist', label: 'Watchlist', icon: <Star className="w-4 h-4" /> },
@@ -256,16 +254,6 @@ export const Navbar: React.FC = () => {
                     >
                       <Wallet className="w-4 h-4 text-[#D4AF37]" />
                       Simulated Portfolio
-                    </button>
-                    <button
-                      onClick={() => {
-                        handleNav('reown-pay');
-                        setProfileOpen(false);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-sky-300 hover:text-white hover:bg-white/5 transition-colors"
-                    >
-                      <Link2 className="w-4 h-4 text-sky-400" />
-                      Reown Payment Gateway
                     </button>
                     <button
                       onClick={() => {

@@ -1,10 +1,11 @@
 import React from 'react';
 import { ShieldCheck, Zap, Coins, Database, ArrowRight } from 'lucide-react';
 import { useTrading } from '../context/TradingContext.tsx';
-import { CORETOKEN_SPEC } from '../config/coreTokenContract.ts';
+import { CORETOKEN_SPEC, getActiveSepoliaContractAddress } from '../config/coreTokenContract.ts';
 
 export const AboutPage: React.FC = () => {
   const { setActivePage } = useTrading();
+  const activeContractAddress = getActiveSepoliaContractAddress();
 
   return (
     <div className="min-h-screen bg-[#07090E] text-white py-12 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto space-y-12">
@@ -76,7 +77,7 @@ export const AboutPage: React.FC = () => {
             <strong>2. ZERO KEY EXPOSURE:</strong> Private keys, mnemonic seed phrases, and live brokerage credentials are never requested, transmitted, or stored. Authentication relies strictly on Google Firebase OAuth and Web3 signature verification (EIP-191).
           </p>
           <p>
-            <strong>3. TESTNET ERC-20 COMPLIANCE:</strong> CoreToken (CT) is specified by an OpenZeppelin v5 ERC-20 smart contract staged for Ethereum Sepolia Testnet (Chain 11155111) at <span className="text-[#D4AF37] break-all">{CORETOKEN_SPEC.contractAddress}</span>. Platform demo balances represent educational ecosystem credits with real token deployment disabled.
+            <strong>3. TESTNET ERC-20 COMPLIANCE:</strong> CoreToken (CT) is specified by an OpenZeppelin v5 ERC-20 smart contract staged for Ethereum Sepolia Testnet (Chain 11155111) at <span className="text-[#D4AF37] break-all">{activeContractAddress}</span>. Platform demo balances represent educational ecosystem credits with real token deployment disabled.
           </p>
         </div>
 

@@ -146,12 +146,55 @@
         "lastClaimAt",
         "updatedAt"
       ]
+    },
+    "UserTotpSecurity": {
+      "title": "UserTotpSecurity",
+      "description": "Owner-isolated RFC 6238 TOTP two-factor authentication settings and hashed single-use recovery codes",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "enabled": { "type": "boolean" },
+        "secret": { "type": "string", "maxLength": 128 },
+        "issuer": { "type": "string", "maxLength": 64 },
+        "accountLabel": { "type": "string", "maxLength": 256 },
+        "algorithm": { "type": "string", "enum": ["SHA1", "SHA256"] },
+        "digits": { "type": "integer" },
+        "period": { "type": "integer" },
+        "highValueThresholdUsd": { "type": "number" },
+        "enforceOnLogin": { "type": "boolean" },
+        "enforceOnHighValueTrades": { "type": "boolean" },
+        "backupCodeHashes": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 128 },
+          "maxItems": 12
+        },
+        "verifiedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": [
+        "uid",
+        "enabled",
+        "secret",
+        "issuer",
+        "accountLabel",
+        "algorithm",
+        "digits",
+        "period",
+        "highValueThresholdUsd",
+        "enforceOnLogin",
+        "enforceOnHighValueTrades",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/User" },
       "description": "User profile records containing demo balances and credentials"
+    },
+    "/users/{userId}/security/{securityId}": {
+      "schema": { "$ref": "#/entities/UserTotpSecurity" },
+      "description": "Owner-only TOTP 2FA configuration and backup recovery hashes for Firebase-authenticated users"
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminGrant" },

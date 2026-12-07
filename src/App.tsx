@@ -9,6 +9,7 @@ import { TradingProvider, useTrading } from './context/TradingContext.tsx';
 import { Navbar } from './components/Navbar.tsx';
 import { Footer } from './components/Footer.tsx';
 import { AuthModal } from './pages/AuthModal.tsx';
+import { TotpChallengeModal } from './components/TotpChallengeModal.tsx';
 import { ToastContainer } from './components/ToastContainer.tsx';
 import { HomePage } from './pages/HomePage.tsx';
 import { TerminalPage } from './pages/TerminalPage.tsx';
@@ -25,7 +26,6 @@ import { AboutPage } from './pages/AboutPage.tsx';
 import { AlertsPage } from './pages/AlertsPage.tsx';
 import { NftVaultPage } from './pages/NftVaultPage.tsx';
 import { CoreTokenPage } from './pages/CoreTokenPage.tsx';
-import { ReownPayPage } from './pages/ReownPayPage.tsx';
 import { PriceAlertModal } from './components/PriceAlertModal.tsx';
 import { TriggeredAlertBanner } from './components/TriggeredAlertBanner.tsx';
 
@@ -46,8 +46,6 @@ const AppContent: React.FC = () => {
         return <RewardsPage />;
       case 'token':
         return <CoreTokenPage />;
-      case 'reown-pay':
-        return <ReownPayPage />;
       case 'nfts':
         return <NftVaultPage />;
       case 'watchlist':
@@ -80,6 +78,7 @@ const AppContent: React.FC = () => {
       </main>
       <Footer />
       <AuthModal />
+      <TotpChallengeModal />
       <PriceAlertModal />
       <ToastContainer />
     </div>

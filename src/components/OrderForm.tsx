@@ -12,7 +12,7 @@ interface OrderFormProps {
 }
 
 export const OrderForm: React.FC<OrderFormProps> = ({ market, selectedPrice }) => {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isHighValueStepUpRequired, totpConfig } = useAuth();
   const { executeOrder, resetBalances, maintenanceMode } = useTrading();
   const isOrderBlocked = maintenanceMode && !isAdmin;
 
@@ -24,6 +24,13 @@ export const OrderForm: React.FC<OrderFormProps> = ({ market, selectedPrice }) =
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [copiedCt, setCopiedCt] = useState<boolean>(false);
   const isCtPair = isCtTradeSymbol(market.symbol);
+
+  // Reset inputs cleanly whenever trading pair changes
+  useEffect(() => {
+    setPrice(market.price.toString());
+    setAmount('');
+    setPercentage(0);
+  }, [market.symbol]);
 
   // Sync price when market or order book selected price changes
   useEffect(() => {
@@ -279,6 +286,14 @@ export const OrderForm: React.FC<OrderFormProps> = ({ market, selectedPrice }) =
               </span>
               <span className="text-emerald-400">0.00% (VIP Demo Tier)</span>
             </div>
+            {isHighValueStepUpRequired(parseFloat(orderTotal) || 0) && (
+              <div className="flex justify-between items-center text-amber-300 pt-1 border-t border-[#1A2234]/70">
+                <span>2FA Step-Up Check:</span>
+                <span className="font-semibold">
+                  TOTP Required (≥ ${Number(totpConfig?.highValueThresholdUsd || 10000).toLocaleString()})
+                </span>
+              </div>
+            )}
             {isCtPair && (
               <div className="flex justify-between items-center text-gray-400 pt-1 border-t border-[#1A2234]/70">
                 <span>CT Trader Contract:</span>

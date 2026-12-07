@@ -25,6 +25,7 @@ import {
   CORETOKEN_SPEC,
   addCoreTokenToMetaMask,
   formatShortAddress,
+  getActiveSepoliaContractAddress,
 } from '../config/coreTokenContract.ts';
 
 export const HomePage: React.FC = () => {
@@ -32,10 +33,12 @@ export const HomePage: React.FC = () => {
   const { user } = useAuth();
   const [copiedContract, setCopiedContract] = React.useState(false);
 
+  const activeContractAddress = getActiveSepoliaContractAddress();
+
   const handleCopyContract = () => {
-    navigator.clipboard.writeText(CORETOKEN_SPEC.contractAddress);
+    navigator.clipboard.writeText(activeContractAddress);
     setCopiedContract(true);
-    addToast('info', 'Contract Address Copied', CORETOKEN_SPEC.contractAddress);
+    addToast('info', 'Contract Address Copied', activeContractAddress);
     setTimeout(() => setCopiedContract(false), 2000);
   };
 
@@ -312,8 +315,8 @@ export const HomePage: React.FC = () => {
                     <div className="flex items-center justify-between">
                       <span className="text-gray-400">Sepolia Contract:</span>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[#D4AF37] font-bold" title={CORETOKEN_SPEC.contractAddress}>
-                          {formatShortAddress(CORETOKEN_SPEC.contractAddress, 8, 6)}
+                        <span className="text-[#D4AF37] font-bold" title={activeContractAddress}>
+                          {formatShortAddress(activeContractAddress, 8, 6)}
                         </span>
                         <button
                           onClick={handleCopyContract}
@@ -323,18 +326,18 @@ export const HomePage: React.FC = () => {
                           {copiedContract ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                         </button>
                         <a
-                          href={`${CORETOKEN_SPEC.chain.explorerUrl}/token/${CORETOKEN_SPEC.contractAddress}`}
+                          href={`${CORETOKEN_SPEC.chain.explorerUrl}/address/${activeContractAddress}#code`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="p-1 bg-[#141C2C] hover:bg-[#1E283D] rounded text-sky-400 transition-colors"
-                          title="Inspect on Sepolia Etherscan"
+                          title="Inspect & Verify on Sepolia Etherscan"
                         >
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       </div>
                     </div>
                     <div className="text-[10px] text-gray-400 break-all select-all bg-[#0B101A] px-2 py-1 rounded border border-[#1A2234]">
-                      {CORETOKEN_SPEC.contractAddress}
+                      {activeContractAddress}
                     </div>
                   </div>
                 </div>

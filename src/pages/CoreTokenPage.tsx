@@ -17,10 +17,10 @@ import {
   Activity,
   Gift,
   Network,
-  Link2,
   Loader2,
   Cpu,
   Lock,
+  SearchCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTrading } from '../context/TradingContext.tsx';
@@ -28,15 +28,16 @@ import {
   CORETOKEN_SPEC,
   CORETOKEN_ERC20_ABI,
   CORETOKEN_SOLIDITY_SOURCE,
-  REOWN_WALLETCONNECT_PAY,
+  CORETOKEN_HARDHAT_DEPLOY_SCRIPT,
   SepoliaChainTelemetry,
   fetchSepoliaChainTelemetry,
   fetchWalletOnChainBalances,
   addCoreTokenToMetaMask,
   switchToSepoliaNetwork,
   formatShortAddress,
+  getActiveSepoliaContractAddress,
 } from '../config/coreTokenContract.ts';
-import { ReownWalletConnectCard } from '../components/ReownWalletConnectCard.tsx';
+import { SepoliaContractTools } from '../components/SepoliaContractTools.tsx';
 import { AccountContractDisplay } from '../components/AccountContractDisplay.tsx';
 import { CtStakingSection } from '../components/CtStakingSection.tsx';
 import { isCtTradeSymbol } from '../utils/ctContractAddress.ts';
@@ -46,6 +47,9 @@ export const CoreTokenPage: React.FC = () => {
   const { addToast, setActivePage, setActiveSymbol, markets, orders } = useTrading();
 
   const [activeTab, setActiveTab] = useState<'wallet' | 'staking' | 'receive' | 'contract'>('wallet');
+  const [activeSepoliaContract, setActiveSepoliaContract] = useState<string>(() =>
+    getActiveSepoliaContractAddress()
+  );
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<SepoliaChainTelemetry | null>(null);
   const [telemetryLoading, setTelemetryLoading] = useState<boolean>(true);
@@ -67,14 +71,16 @@ export const CoreTokenPage: React.FC = () => {
   const demoEthBalance = parseFloat(user?.demoEthBalance || '10');
   const demoUsdBalance = parseFloat(user?.demoUsdBalance || '100000');
 
-  const loadTelemetry = async () => {
+  const loadTelemetry = async (targetContract: string = activeSepoliaContract) => {
     setTelemetryLoading(true);
     try {
-      const data = await fetchSepoliaChainTelemetry();
+      const data = await fetchSepoliaChainTelemetry(targetContract);
       setTelemetry(data);
       if (activeAddress) {
-        const balances = await fetchWalletOnChainBalances(activeAddress);
+        const balances = await fetchWalletOnChainBalances(activeAddress, targetContract);
         setOnChainBalances(balances);
+      } else {
+        setOnChainBalances({ ethBalance: '0.0000', ctOnChainBalance: '0.00' });
       }
     } finally {
       setTelemetryLoading(false);
@@ -82,8 +88,8 @@ export const CoreTokenPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadTelemetry();
-  }, [activeAddress]);
+    loadTelemetry(activeSepoliaContract);
+  }, [activeAddress, activeSepoliaContract]);
 
   useEffect(() => {
     if (!user?.uid) return;
@@ -155,7 +161,11 @@ export const CoreTokenPage: React.FC = () => {
   const handleAddToMetaMask = async () => {
     setWalletActionLoading(true);
     try {
-      const res = await addCoreTokenToMetaMask();
+      const res = await addCoreTokenToMetaMask(
+        activeSepoliaContract,
+        telemetry?.onChainSymbol || CORETOKEN_SPEC.symbol,
+        telemetry?.onChainDecimals ?? CORETOKEN_SPEC.decimals
+      );
       addToast(res.added ? 'success' : 'info', 'MetaMask Asset Watch', res.message);
     } catch (err: any) {
       addToast('error', 'MetaMask Import Error', err?.message || 'Could not prompt MetaMask token import.');
@@ -244,15 +254,15 @@ export const CoreTokenPage: React.FC = () => {
             <div className="p-3.5 bg-[#07090E]/90 border border-[#1E293B] rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 font-mono text-xs">
               <div className="space-y-0.5 min-w-0">
                 <span className="text-[10px] uppercase tracking-wider text-gray-400 block">
-                  CoreToken (CT) ERC-20 Contract Address (EIP-55 Verified Format)
+                  CoreToken (CT) Ethereum Sepolia ERC-20 Contract ({telemetry?.contractDeployedOnChain ? 'Bytecode Verified on Sepolia' : 'Staged EIP-55 Spec'})
                 </span>
                 <div className="text-sm sm:text-base font-bold text-[#D4AF37] break-all">
-                  {CORETOKEN_SPEC.contractAddress}
+                  {activeSepoliaContract}
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
-                  onClick={() => handleCopy('Contract Address', CORETOKEN_SPEC.contractAddress)}
+                  onClick={() => handleCopy('Contract Address', activeSepoliaContract)}
                   className="px-3 py-2 bg-[#141C2C] hover:bg-[#1E283D] border border-[#D4AF37]/40 text-white rounded-xl flex items-center gap-1.5 transition-colors"
                 >
                   {copiedField === 'Contract Address' ? (
@@ -262,13 +272,21 @@ export const CoreTokenPage: React.FC = () => {
                   )}
                   <span>{copiedField === 'Contract Address' ? 'Copied' : 'Copy'}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('contract')}
+                  className="px-3 py-2 bg-[#141C2C] hover:bg-[#1E283D] border border-emerald-500/40 text-emerald-300 rounded-xl flex items-center gap-1.5 transition-colors"
+                >
+                  <SearchCheck className="w-3.5 h-3.5" />
+                  <span>Verify Contract</span>
+                </button>
                 <a
-                  href={`${CORETOKEN_SPEC.chain.explorerUrl}/token/${CORETOKEN_SPEC.contractAddress}`}
+                  href={`${CORETOKEN_SPEC.chain.explorerUrl}/address/${activeSepoliaContract}#code`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-3 py-2 bg-[#141C2C] hover:bg-[#1E283D] border border-[#1A2234] text-sky-400 rounded-xl flex items-center gap-1.5 transition-colors"
                 >
-                  <span>Etherscan</span>
+                  <span>SepoliaScan</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </div>
@@ -363,11 +381,11 @@ export const CoreTokenPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setActivePage('reown-pay')}
+              onClick={() => setActiveTab('receive')}
               className="w-full py-2.5 px-4 bg-gradient-to-r from-sky-500/20 to-blue-600/20 hover:from-sky-500/30 hover:to-blue-600/30 border border-sky-400/50 text-sky-200 font-semibold rounded-xl flex items-center justify-center gap-2 transition-all"
             >
-              <Link2 className="w-4 h-4 text-sky-400" />
-              <span>Reown Pay Portal</span>
+              <SearchCheck className="w-4 h-4 text-sky-400" />
+              <span>Sepolia Contract &amp; QR</span>
               <ArrowUpRight className="w-3.5 h-3.5 text-sky-400" />
             </button>
 
@@ -465,7 +483,7 @@ export const CoreTokenPage: React.FC = () => {
         </div>
 
         <button
-          onClick={loadTelemetry}
+          onClick={() => loadTelemetry()}
           disabled={telemetryLoading}
           className="px-3 py-1.5 bg-[#090D14] hover:bg-[#141B2B] border border-[#1A2234] text-gray-300 rounded-xl flex items-center gap-1.5 transition-colors"
         >
@@ -484,6 +502,7 @@ export const CoreTokenPage: React.FC = () => {
             walletAddress={activeAddress}
             hasCtTrades={hasCtTrades}
             ctOrders={ctOrders}
+            protocolContractAddress={activeSepoliaContract}
             loadingCtContract={loadingCtContract}
             provisioningCt={provisioningCt}
             copiedField={copiedField}
@@ -580,9 +599,9 @@ export const CoreTokenPage: React.FC = () => {
                     <div className="p-3.5 bg-[#0D121D] border border-[#1A2234] rounded-xl">
                       <span className="text-[10px] text-gray-400 uppercase block">On-Chain CT balanceOf()</span>
                       <span className="text-lg font-bold text-[#D4AF37] mt-1 block">
-                        {onChainBalances.ctOnChainBalance} CT
+                        {onChainBalances.ctOnChainBalance} {telemetry?.onChainSymbol || 'CT'}
                       </span>
-                      <span className="text-[10px] text-gray-500">Contract {formatShortAddress(CORETOKEN_SPEC.contractAddress)}</span>
+                      <span className="text-[10px] text-gray-500">Contract {formatShortAddress(activeSepoliaContract)}</span>
                     </div>
                   </div>
                 </div>
@@ -601,7 +620,13 @@ export const CoreTokenPage: React.FC = () => {
                 </div>
               )}
 
-              <ReownWalletConnectCard variant="compact" />
+              <SepoliaContractTools
+                activeContractAddress={activeSepoliaContract}
+                walletAddress={activeAddress}
+                telemetry={telemetry}
+                onContractAddressChange={(next) => setActiveSepoliaContract(next)}
+                variant="compact"
+              />
             </div>
           </div>
 
@@ -652,18 +677,24 @@ export const CoreTokenPage: React.FC = () => {
               </div>
               <div className="py-2.5 flex justify-between">
                 <span className="text-gray-400">Decimals:</span>
-                <span className="text-white font-bold">{CORETOKEN_SPEC.decimals}</span>
+                <span className="text-white font-bold">{telemetry?.onChainDecimals ?? CORETOKEN_SPEC.decimals}</span>
               </div>
               <div className="py-2.5 flex justify-between">
-                <span className="text-gray-400">Max Hard Cap:</span>
-                <span className="text-[#D4AF37] font-bold">
-                  {CORETOKEN_SPEC.maxSupply.toLocaleString()} CT
+                <span className="text-gray-400">
+                  {telemetry?.onChainTotalSupplyCt ? 'On-Chain totalSupply():' : 'Max Hard Cap:'}
+                </span>
+                <span className="text-[#D4AF37] font-bold tabular-nums">
+                  {telemetry?.onChainTotalSupplyCt
+                    ? `${Number(telemetry.onChainTotalSupplyCt).toLocaleString()} ${telemetry.onChainSymbol || 'CT'}`
+                    : `${CORETOKEN_SPEC.maxSupply.toLocaleString()} CT`}
                 </span>
               </div>
               <div className="py-2.5 flex justify-between">
                 <span className="text-gray-400">Contract Bytecode:</span>
-                <span className="text-sky-300 font-bold">
-                  {telemetry?.contractDeployedOnChain ? 'Live on Sepolia' : 'Staged for Sepolia Deploy'}
+                <span className={telemetry?.contractDeployedOnChain ? 'text-emerald-400 font-bold' : 'text-sky-300 font-bold'}>
+                  {telemetry?.contractDeployedOnChain
+                    ? `Live on Sepolia (${telemetry.bytecodeBytes.toLocaleString()} bytes)`
+                    : 'Staged for Sepolia Deploy'}
                 </span>
               </div>
             </div>
@@ -737,19 +768,19 @@ export const CoreTokenPage: React.FC = () => {
               <div className="flex justify-between items-center gap-2">
                 <span className="text-gray-400">Token Contract Address:</span>
                 <button
-                  onClick={() => handleCopy('CT Contract', CORETOKEN_SPEC.contractAddress)}
+                  onClick={() => handleCopy('CT Contract', activeSepoliaContract)}
                   className="text-[#D4AF37] hover:underline font-bold truncate max-w-[230px]"
                 >
-                  {CORETOKEN_SPEC.contractAddress}
+                  {activeSepoliaContract}
                 </button>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-400">Token Symbol:</span>
-                <span className="text-white font-bold">{CORETOKEN_SPEC.symbol}</span>
+                <span className="text-white font-bold">{telemetry?.onChainSymbol || CORETOKEN_SPEC.symbol}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-400">Token Precision (Decimals):</span>
-                <span className="text-white font-bold">{CORETOKEN_SPEC.decimals}</span>
+                <span className="text-white font-bold">{telemetry?.onChainDecimals ?? CORETOKEN_SPEC.decimals}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-400">Network / Chain ID:</span>
@@ -768,7 +799,13 @@ export const CoreTokenPage: React.FC = () => {
           </div>
 
           <div className="md:col-span-2">
-            <ReownWalletConnectCard variant="full" />
+            <SepoliaContractTools
+              activeContractAddress={activeSepoliaContract}
+              walletAddress={activeAddress}
+              telemetry={telemetry}
+              onContractAddressChange={(next) => setActiveSepoliaContract(next)}
+              variant="full"
+            />
           </div>
         </div>
       )}
@@ -821,7 +858,7 @@ export const CoreTokenPage: React.FC = () => {
                   <FileCode2 className="w-4 h-4 text-[#D4AF37]" />
                   <span className="font-bold text-white">contracts/CoreToken.sol</span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => handleCopy('Solidity Source', CORETOKEN_SOLIDITY_SOURCE)}
                     className="px-2.5 py-1 bg-[#141C2C] hover:bg-[#1E283D] rounded-lg text-gray-200 flex items-center gap-1"
@@ -835,6 +872,22 @@ export const CoreTokenPage: React.FC = () => {
                   >
                     <Download className="w-3 h-3" />
                     <span>.sol</span>
+                  </button>
+                  <a
+                    href="/api/token/coretoken/flattened?download=1"
+                    className="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 font-bold rounded-lg flex items-center gap-1"
+                    title="Download flattened OpenZeppelin v5.5.0 Solidity source for Etherscan/Sourcify verification"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>flattened.sol</span>
+                  </a>
+                  <button
+                    onClick={() => handleDownloadFile('deploy-sepolia.mjs', CORETOKEN_HARDHAT_DEPLOY_SCRIPT, 'text/javascript')}
+                    className="px-2.5 py-1 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-300 font-bold rounded-lg flex items-center gap-1"
+                    title="Download Hardhat Sepolia deployment script"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>deploy.mjs</span>
                   </button>
                 </div>
               </div>
@@ -878,6 +931,14 @@ export const CoreTokenPage: React.FC = () => {
               </pre>
             </div>
           </div>
+
+          <SepoliaContractTools
+            activeContractAddress={activeSepoliaContract}
+            walletAddress={activeAddress}
+            telemetry={telemetry}
+            onContractAddressChange={(next) => setActiveSepoliaContract(next)}
+            variant="full"
+          />
         </div>
       )}
     </div>

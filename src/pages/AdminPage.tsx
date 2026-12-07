@@ -25,11 +25,11 @@ import {
   Check,
   Cpu,
 } from 'lucide-react';
-import { doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { doc, setDoc, deleteDoc, collection, getDocs, limit, query } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTrading } from '../context/TradingContext.tsx';
 import { firestoreDb, OperationType, handleFirestoreError } from '../lib/firebase.ts';
-import { RewardCampaign, TradeOrder } from '../types/index.ts';
+import { RewardCampaign, Trade, TradeOrder } from '../types/index.ts';
 import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 import { formatShortAddress } from '../config/coreTokenContract.ts';
 import { AdminLoginPage } from './AdminLoginPage.tsx';
@@ -165,10 +165,42 @@ export const AdminPage: React.FC = () => {
         const campData = await campRes.json();
         setCampaigns(campData.campaigns || []);
       }
+      let sqlTrades: TradeOrder[] = [];
       if (tradesRes.ok) {
         const tradesData = await tradesRes.json();
-        setPlatformTrades(tradesData.trades || []);
+        sqlTrades = tradesData.trades || [];
       }
+
+      let fsTrades: TradeOrder[] = [];
+      if (firebaseUser) {
+        try {
+          const snap = await getDocs(query(collection(firestoreDb, 'trades'), limit(150)));
+          fsTrades = snap.docs.map((d) => {
+            const data = d.data() as Trade;
+            return {
+              id: d.id,
+              userUid: data.userUid,
+              symbol: data.symbol,
+              type: data.type,
+              side: data.side,
+              price: data.price,
+              amount: data.amount,
+              total: data.total,
+              status: data.status,
+              pnl: data.pnl || '0.00',
+              ctContractAddress: data.ctContractAddress,
+              createdAt: data.createdAt || new Date().toISOString(),
+            };
+          });
+        } catch (fsErr) {
+          console.warn('Firestore admin trades query notice:', fsErr);
+        }
+      }
+
+      const merged = [...fsTrades, ...sqlTrades].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      setPlatformTrades(merged);
     } catch (e: any) {
       setFetchError(e?.message || 'Failed to load administrator operations data.');
     } finally {

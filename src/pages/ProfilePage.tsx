@@ -14,14 +14,19 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTrading } from '../context/TradingContext.tsx';
-import { CORETOKEN_SPEC, addCoreTokenToMetaMask } from '../config/coreTokenContract.ts';
-import { ReownWalletConnectCard } from '../components/ReownWalletConnectCard.tsx';
+import {
+  CORETOKEN_SPEC,
+  addCoreTokenToMetaMask,
+  getActiveSepoliaContractAddress,
+} from '../config/coreTokenContract.ts';
+import { TotpSecurityCard } from '../components/TotpSecurityCard.tsx';
 
 export const ProfilePage: React.FC = () => {
   const { user, firebaseUser, web3Account, logout, connectWeb3Wallet, linkWeb3Wallet } = useAuth();
   const { setAuthModalOpen, addToast, setActivePage } = useTrading();
   const [copied, setCopied] = useState<boolean>(false);
   const [linking, setLinking] = useState<boolean>(false);
+  const activeContractAddress = getActiveSepoliaContractAddress();
 
   const copyAddress = (addr: string) => {
     navigator.clipboard.writeText(addr);
@@ -54,7 +59,7 @@ export const ProfilePage: React.FC = () => {
           Account <span className="gold-gradient-text">Profile</span>
         </h1>
         <p className="text-xs font-mono text-gray-400 mt-1">
-          Google OAuth session, Web3 wallet signature, and risk controls
+          Firebase Email/Password, Google Sign-In, TOTP 2FA, and Web3 wallet credentials
         </p>
       </div>
 
@@ -165,12 +170,12 @@ export const ProfilePage: React.FC = () => {
                     CoreToken (CT) ERC-20 Contract (Sepolia)
                   </span>
                   <span className="text-[#D4AF37] font-bold break-all">
-                    {CORETOKEN_SPEC.contractAddress}
+                    {activeContractAddress}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
-                    onClick={() => copyAddress(CORETOKEN_SPEC.contractAddress)}
+                    onClick={() => copyAddress(activeContractAddress)}
                     className="p-2 bg-[#141C2C] hover:bg-[#1E283D] rounded-lg text-gray-300 hover:text-[#D4AF37]"
                     title="Copy CoreToken Contract Address"
                   >
@@ -198,28 +203,31 @@ export const ProfilePage: React.FC = () => {
                   </button>
                 </div>
               </div>
-
-              <ReownWalletConnectCard variant="compact" />
             </div>
           </div>
 
-          {/* Security & Cloud SQL Integration Details */}
+          {/* Firebase Auth + TOTP Two-Factor Authentication */}
+          <TotpSecurityCard />
+
+          {/* Security & Backend Architecture Checklist */}
           <div className="bg-[#090D14] border border-[#1A2234] rounded-2xl p-6 shadow-xl space-y-4">
             <div className="flex items-center gap-2">
               <Shield className="w-5 h-5 text-emerald-400" />
-              <h3 className="font-brand text-base font-bold text-white">Security & Environment Checklist</h3>
+              <h3 className="font-brand text-base font-bold text-white">Security &amp; Backend Checklist</h3>
             </div>
 
             <div className="divide-y divide-[#1A2234] font-mono text-xs">
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-400">Database Engine:</span>
-                <span className="text-white font-bold">Cloud SQL (PostgreSQL Dev Tier)</span>
+                <span className="text-gray-400">Primary Database Engine:</span>
+                <span className="text-white font-bold">Cloud Firestore (elite-storm-6bcxw)</span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
                 <span className="text-gray-400">Firebase Authentication:</span>
                 <span className="text-emerald-400 font-bold flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  Active (Google OAuth)
+                  {firebaseUser
+                    ? `Active (${firebaseUser.providerData[0]?.providerId === 'google.com' ? 'Google Sign-In' : 'Email / Password'})`
+                    : 'Guest Demo (Sign In for Cloud Persistence)'}
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">

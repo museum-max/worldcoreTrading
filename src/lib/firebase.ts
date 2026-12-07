@@ -86,7 +86,7 @@ export function handleFirestoreError(
 // Validate connection to Firestore on initialization
 async function testFirestoreConnection() {
   try {
-    await getDocFromServer(doc(firestoreDb, 'test', 'connection'));
+    await getDocFromServer(doc(firestoreDb, 'platform_settings', 'global'));
   } catch (error) {
     if (
       error instanceof Error &&

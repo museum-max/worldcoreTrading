@@ -16,16 +16,23 @@ import {
   Wallet,
   RefreshCw,
 } from 'lucide-react';
+import { doc, setDoc } from 'firebase/firestore';
+import { firestoreDb } from '../lib/firebase.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTrading } from '../context/TradingContext.tsx';
 import { RewardCampaign } from '../types/index.ts';
-import { CORETOKEN_SPEC, addCoreTokenToMetaMask } from '../config/coreTokenContract.ts';
+import {
+  CORETOKEN_SPEC,
+  addCoreTokenToMetaMask,
+  getActiveSepoliaContractAddress,
+} from '../config/coreTokenContract.ts';
 import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 export const RewardsPage: React.FC = () => {
-  const { user, loading: authLoading, getAuthHeader, updateBalancesLocally } = useAuth();
+  const { user, firebaseUser, loading: authLoading, getAuthHeader, updateBalancesLocally } = useAuth();
   const { addToast, setActivePage } = useTrading();
   const [copiedContract, setCopiedContract] = useState<boolean>(false);
+  const activeContractAddress = getActiveSepoliaContractAddress();
 
   const [campaigns, setCampaigns] = useState<RewardCampaign[]>([]);
   const [claimedKeys, setClaimedKeys] = useState<string[]>([]);
@@ -110,6 +117,21 @@ export const RewardsPage: React.FC = () => {
       setClaimedKeys((prev) => [...prev, campaign.campaignKey]);
       if (data.user) {
         updateBalancesLocally(data.user);
+        if (firebaseUser?.uid && data.user.demoCtBalance !== undefined) {
+          try {
+            await setDoc(
+              doc(firestoreDb, 'users', firebaseUser.uid),
+              {
+                uid: firebaseUser.uid,
+                demoCtBalance: String(data.user.demoCtBalance),
+                updatedAt: new Date().toISOString(),
+              },
+              { merge: true }
+            );
+          } catch (fsErr) {
+            console.warn('Firestore reward balance sync notice:', fsErr);
+          }
+        }
       }
 
       addToast(
@@ -205,11 +227,11 @@ export const RewardsPage: React.FC = () => {
             </span>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-bold text-[#D4AF37] break-all">
-                {CORETOKEN_SPEC.contractAddress}
+                {activeContractAddress}
               </span>
               <button
                 onClick={() => {
-                  navigator.clipboard.writeText(CORETOKEN_SPEC.contractAddress);
+                  navigator.clipboard.writeText(activeContractAddress);
                   setCopiedContract(true);
                   addToast('info', 'Copied', 'CoreToken contract address copied to clipboard.');
                   setTimeout(() => setCopiedContract(false), 2000);
@@ -220,7 +242,7 @@ export const RewardsPage: React.FC = () => {
                 <span>{copiedContract ? 'Copied' : 'Copy'}</span>
               </button>
               <a
-                href={`${CORETOKEN_SPEC.chain.explorerUrl}/token/${CORETOKEN_SPEC.contractAddress}`}
+                href={`${CORETOKEN_SPEC.chain.explorerUrl}/address/${activeContractAddress}#code`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-2 py-1 bg-[#141C2C] hover:bg-[#1E283D] border border-[#1A2234] rounded-lg text-sky-400 flex items-center gap-1"

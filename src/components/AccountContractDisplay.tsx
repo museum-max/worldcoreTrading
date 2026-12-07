@@ -19,6 +19,7 @@ interface AccountContractDisplayProps {
   walletAddress: string;
   hasCtTrades: boolean;
   ctOrders: TradeOrder[];
+  protocolContractAddress?: string;
   loadingCtContract: boolean;
   provisioningCt: boolean;
   copiedField: string | null;
@@ -36,6 +37,7 @@ export const AccountContractDisplay: React.FC<AccountContractDisplayProps> = ({
   walletAddress,
   hasCtTrades,
   ctOrders,
+  protocolContractAddress = CORETOKEN_SPEC.contractAddress,
   loadingCtContract,
   provisioningCt,
   copiedField,
@@ -278,14 +280,14 @@ export const AccountContractDisplay: React.FC<AccountContractDisplayProps> = ({
               </span>
             </div>
             <p className="text-sm font-bold text-[#D4AF37] break-all tabular-nums">
-              {CORETOKEN_SPEC.contractAddress}
+              {protocolContractAddress}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => onCopy('Protocol CT Contract', CORETOKEN_SPEC.contractAddress)}
+              onClick={() => onCopy('Protocol CT Contract', protocolContractAddress)}
               className="px-3.5 py-2 bg-[#0D121D] hover:bg-[#141C2C] border border-[#1A2234] text-gray-200 rounded-xl inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               {copiedField === 'Protocol CT Contract' ? (
@@ -296,7 +298,7 @@ export const AccountContractDisplay: React.FC<AccountContractDisplayProps> = ({
               <span>{copiedField === 'Protocol CT Contract' ? 'Copied' : 'Copy Address'}</span>
             </button>
             <a
-              href={`${explorerBase}/token/${CORETOKEN_SPEC.contractAddress}`}
+              href={`${explorerBase}/token/${protocolContractAddress}`}
               target="_blank"
               rel="noopener noreferrer"
               className="px-3.5 py-2 bg-[#0D121D] hover:bg-[#141C2C] border border-[#D4AF37]/40 text-[#D4AF37] rounded-xl inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"

@@ -65,11 +65,6 @@ export const Footer: React.FC = () => {
                 </button>
               </li>
               <li>
-                <button onClick={() => setActivePage('reown-pay')} className="hover:text-sky-400 transition-colors flex items-center gap-1">
-                  Reown WalletConnect Pay <ArrowUpRight className="w-3 h-3 text-sky-400" />
-                </button>
-              </li>
-              <li>
                 <button onClick={() => setActivePage('rewards')} className="hover:text-[#D4AF37] transition-colors flex items-center gap-1">
                   CT Rewards Center <ArrowUpRight className="w-3 h-3 text-[#D4AF37]" />
                 </button>

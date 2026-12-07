@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Settings as SettingsIcon, Volume2, VolumeX, DollarSign, Sliders, ShieldCheck } from 'lucide-react';
 import { useTrading } from '../context/TradingContext.tsx';
+import { TotpSecurityCard } from '../components/TotpSecurityCard.tsx';
 
 export const SettingsPage: React.FC = () => {
   const { soundEnabled, setSoundEnabled, currency, setCurrency, addToast } = useTrading();
@@ -143,6 +144,10 @@ export const SettingsPage: React.FC = () => {
             Save Trading Preferences
           </button>
         </div>
+      </div>
+
+      <div className="mt-8">
+        <TotpSecurityCard />
       </div>
     </div>
   );
