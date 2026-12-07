@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MarketAsset } from '../types/index.ts';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 interface RecentTradesProps {
   market: MarketAsset;
@@ -15,23 +16,42 @@ interface TradeItem {
 
 export const RecentTrades: React.FC<RecentTradesProps> = ({ market }) => {
   const [trades, setTrades] = useState<TradeItem[]>([]);
+  const inFlightRef = useRef<boolean>(false);
 
   useEffect(() => {
+    const controller = new AbortController();
+    inFlightRef.current = false;
+
     const fetchTrades = async () => {
+      if (inFlightRef.current || controller.signal.aborted) return;
+      inFlightRef.current = true;
       try {
-        const res = await fetch(`/api/trades/recent/${encodeURIComponent(market.symbol)}`);
-        if (res.ok) {
+        const res = await fetchWithRetry(
+          `/api/trades/recent/${encodeURIComponent(market.symbol)}`,
+          { signal: controller.signal, timeoutMs: 5500 },
+          1
+        );
+        if (res.ok && !controller.signal.aborted) {
           const data = await res.json();
-          setTrades(data.trades || []);
+          setTrades(Array.isArray(data.trades) ? data.trades : []);
         }
-      } catch (e) {
-        console.warn('Failed to fetch recent trades:', e);
+      } catch (e: any) {
+        if (e?.name !== 'AbortError') {
+          console.warn('Recent trades sync deferred:', e instanceof Error ? e.message : e);
+        }
+      } finally {
+        inFlightRef.current = false;
       }
     };
 
-    fetchTrades();
-    const interval = setInterval(fetchTrades, 3500);
-    return () => clearInterval(interval);
+    void fetchTrades();
+    const interval = setInterval(() => {
+      void fetchTrades();
+    }, 3500);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
   }, [market.symbol]);
 
   return (

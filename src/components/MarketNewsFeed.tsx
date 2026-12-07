@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Globe,
   TrendingUp,
@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useTrading } from '../context/TradingContext.tsx';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 export interface GroundedNewsArticle {
   id: string;
@@ -42,18 +43,29 @@ export const MarketNewsFeed: React.FC = () => {
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [lastUpdated, setLastUpdated] = useState<string>('');
   const [isGrounded, setIsGrounded] = useState<boolean>(true);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const fetchNews = async (cat: string, force = false) => {
+  const fetchNews = useCallback(async (cat: string, force = false) => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       if (force) setRefreshing(true);
       else setLoading(true);
 
-      const res = await fetch(`/api/news?category=${cat}${force ? '&refresh=true' : ''}`);
-      if (res.ok) {
+      const res = await fetchWithRetry(
+        `/api/news?category=${encodeURIComponent(cat)}${force ? '&refresh=true' : ''}`,
+        { signal: controller.signal, timeoutMs: 11000 },
+        1
+      );
+      if (res.ok && !controller.signal.aborted) {
         const data = await res.json();
-        setArticles(data.articles || []);
-        setSources(data.groundingSources || []);
-        setSearchQueries(data.searchQueries || []);
+        setArticles(Array.isArray(data.articles) ? data.articles : []);
+        setSources(Array.isArray(data.groundingSources) ? data.groundingSources : []);
+        setSearchQueries(Array.isArray(data.searchQueries) ? data.searchQueries : []);
         setIsGrounded(Boolean(data.isGrounded));
         if (data.lastUpdated) {
           setLastUpdated(
@@ -61,17 +73,26 @@ export const MarketNewsFeed: React.FC = () => {
           );
         }
       }
-    } catch (err) {
-      console.warn('News feed fetch deferred (reconnecting):', err instanceof Error ? err.message : err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('News feed fetch deferred (reconnecting):', err instanceof Error ? err.message : err);
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (abortRef.current === controller) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchNews(category);
-  }, [category]);
+    void fetchNews(category);
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+    };
+  }, [category, fetchNews]);
 
   const handleTradeAsset = (sym: string) => {
     const pair = sym.includes('/') ? sym : `${sym}/USDT`;

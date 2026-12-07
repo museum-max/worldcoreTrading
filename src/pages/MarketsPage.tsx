@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { Search, Star, ArrowUpRight, TrendingUp, TrendingDown, Filter, Bell, LayoutGrid, List } from 'lucide-react';
+import { Search, Star, ArrowUpRight, TrendingUp, TrendingDown, Bell, LayoutGrid, List, RefreshCw } from 'lucide-react';
 import { useTrading } from '../context/TradingContext.tsx';
 import { MarketHeatmap } from '../components/MarketHeatmap.tsx';
-import { MarketAsset } from '../types/index.ts';
 
 export const MarketsPage: React.FC = () => {
-  const { markets, setActiveSymbol, setActivePage, isWatchlisted, toggleWatchlist, openPriceAlertModal } = useTrading();
+  const { markets, marketsError, refreshMarkets, setActiveSymbol, setActivePage, isWatchlisted, toggleWatchlist, openPriceAlertModal } = useTrading();
+  const [refreshingFeed, setRefreshingFeed] = useState<boolean>(false);
   const [search, setSearch] = useState<string>('');
   const [filterCategory, setFilterCategory] = useState<'all' | 'crypto' | 'stock' | 'ecosystem' | 'gainers' | 'losers'>('all');
   const [viewMode, setViewMode] = useState<'both' | 'heatmap' | 'table'>('both');
@@ -96,6 +96,24 @@ export const MarketsPage: React.FC = () => {
               className="w-full bg-[#0D121D] border border-[#1A2234] focus:border-[#D4AF37] rounded-xl pl-9 pr-4 py-2 text-xs font-mono text-white placeholder-gray-500 focus:outline-none transition-colors"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={async () => {
+              setRefreshingFeed(true);
+              try {
+                await refreshMarkets();
+              } finally {
+                setRefreshingFeed(false);
+              }
+            }}
+            disabled={refreshingFeed}
+            className="px-3 py-2 bg-[#0D121D] hover:bg-[#141C2C] border border-[#1A2234] hover:border-[#D4AF37]/50 text-gray-200 rounded-xl text-xs font-mono flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            title={marketsError ? `Feed reconnecting (${marketsError})` : 'Refresh live market quotes'}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#D4AF37] ${refreshingFeed ? 'animate-spin' : ''}`} />
+            <span>{marketsError ? 'Retry Feed' : 'Sync'}</span>
+          </button>
         </div>
       </div>
 

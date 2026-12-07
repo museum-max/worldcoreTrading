@@ -18,24 +18,24 @@ import { useAuth } from './AuthContext.tsx';
 import { MarketAsset, Trade, TradeOrder, PageView, PriceAlert } from '../types/index.ts';
 import { deriveUserCtContractAddress, isCtTradeSymbol } from '../utils/ctContractAddress.ts';
 import { getActiveSepoliaContractAddress } from '../config/coreTokenContract.ts';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 const DEFAULT_MAINTENANCE_NOTICE =
   'Scheduled institutional liquidity & protocol maintenance is in progress. Trading terminal access and new order execution are temporarily paused for non-admin accounts.';
 
-async function fetchWithRetry(url: string, options: RequestInit = {}, retries = 2): Promise<Response> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      return await fetch(url, options);
-    } catch (err) {
-      lastErr = err;
-      if (attempt < retries) {
-        await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
-      }
-    }
-  }
-  throw lastErr;
-}
+const INITIAL_CLIENT_MARKETS: MarketAsset[] = [
+  { symbol: 'BTC/USDT', name: 'Bitcoin', category: 'crypto', price: 47000.0, change24h: 3.42, high24h: 47500.0, low24h: 45200.0, volume24h: 32500000000, marketCap: 940000000000, sparkline: [45200, 45600, 45450, 46100, 46600, 46850, 47000] },
+  { symbol: 'ETH/USDT', name: 'Ethereum', category: 'crypto', price: 1456.0, change24h: 2.15, high24h: 1485.0, low24h: 1410.0, volume24h: 14800000000, marketCap: 178000000000, sparkline: [1410, 1425, 1418, 1438, 1450, 1442, 1456] },
+  { symbol: 'CT/USDT', name: 'CoreToken (EtherPulse)', category: 'ecosystem', price: 1.84, change24h: 12.65, high24h: 1.95, low24h: 1.58, volume24h: 18450000, marketCap: 184000000, sparkline: [1.58, 1.62, 1.69, 1.74, 1.71, 1.80, 1.84] },
+  { symbol: 'SOL/USDT', name: 'Solana', category: 'crypto', price: 61.4, change24h: 3.48, high24h: 63.2, low24h: 58.9, volume24h: 4100000000, marketCap: 36400000000, sparkline: [58.9, 59.4, 60.1, 60.8, 60.3, 61.1, 61.4] },
+  { symbol: 'BNB/USDT', name: 'BNB Chain', category: 'crypto', price: 642.3, change24h: 0.84, high24h: 655.0, low24h: 636.5, volume24h: 1950000000, marketCap: 93800000000, sparkline: [638, 642, 640, 644, 645, 641, 642.3] },
+  { symbol: 'XRP/USDT', name: 'Ripple', category: 'crypto', price: 1.48, change24h: 4.8, high24h: 1.55, low24h: 1.39, volume24h: 5200000000, marketCap: 84000000000, sparkline: [1.39, 1.41, 1.4, 1.45, 1.44, 1.5, 1.48] },
+  { symbol: 'NVDA/USD', name: 'NVIDIA Corp', category: 'stock', price: 142.25, change24h: 2.85, high24h: 144.5, low24h: 139.1, volume24h: 14200000000, marketCap: 3480000000000, sparkline: [139.1, 140.2, 141.5, 140.8, 143.0, 142.25] },
+  { symbol: 'AAPL/USD', name: 'Apple Inc', category: 'stock', price: 236.4, change24h: 0.95, high24h: 238.1, low24h: 234.2, volume24h: 9800000000, marketCap: 3580000000000, sparkline: [234.2, 235.0, 235.8, 236.1, 237.0, 236.4] },
+  { symbol: 'TSLA/USD', name: 'Tesla Inc', category: 'stock', price: 312.8, change24h: 6.4, high24h: 322.0, low24h: 295.5, volume24h: 16500000000, marketCap: 998000000000, sparkline: [295.5, 301.2, 308.0, 305.5, 315.0, 312.8] },
+  { symbol: 'MSFT/USD', name: 'Microsoft Corp', category: 'stock', price: 428.15, change24h: -0.42, high24h: 432.0, low24h: 425.8, volume24h: 8400000000, marketCap: 3180000000000, sparkline: [430.0, 431.5, 429.0, 427.5, 429.2, 428.15] },
+  { symbol: 'SPY/USD', name: 'SPDR S&P 500 ETF', category: 'stock', price: 598.6, change24h: 0.72, high24h: 601.2, low24h: 594.8, volume24h: 32000000000, marketCap: 580000000000, sparkline: [594.8, 596.0, 597.5, 598.1, 599.0, 598.6] },
+];
 
 interface Toast {
   id: string;
@@ -53,6 +53,9 @@ export interface HighValueChallengeInfo {
 
 interface TradingContextType {
   markets: MarketAsset[];
+  marketsLoading: boolean;
+  marketsError: string | null;
+  refreshMarkets: () => Promise<void>;
   activeSymbol: string;
   setActiveSymbol: (sym: string) => void;
   activeMarket: MarketAsset | null;
@@ -139,7 +142,9 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     updateCtContractLocally,
     isHighValueStepUpRequired,
   } = useAuth();
-  const [markets, setMarkets] = useState<MarketAsset[]>([]);
+  const [markets, setMarkets] = useState<MarketAsset[]>(INITIAL_CLIENT_MARKETS);
+  const [marketsLoading, setMarketsLoading] = useState<boolean>(true);
+  const [marketsError, setMarketsError] = useState<string | null>(null);
   const [activeSymbol, setActiveSymbol] = useState<string>('BTC/USDT');
   const [orders, setOrders] = useState<TradeOrder[]>([]);
   const [watchlist, setWatchlist] = useState<string[]>(['BTC/USDT', 'ETH/USDT', 'CT/USDT', 'NVDA/USD']);
@@ -167,6 +172,8 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [recentlyTriggeredAlert, setRecentlyTriggeredAlert] = useState<PriceAlert | null>(null);
 
   const triggeredAlertIdsRef = useRef<Set<string | number>>(new Set());
+  const marketsInFlightRef = useRef<boolean>(false);
+  const marketsAbortRef = useRef<AbortController | null>(null);
 
   const addToast = useCallback((type: 'success' | 'error' | 'info', title: string, message: string) => {
     const id = Math.random().toString(36).substring(2, 9);
@@ -235,22 +242,55 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [soundEnabled]);
 
-  const fetchMarkets = useCallback(async () => {
+  const fetchMarkets = useCallback(async (force = false) => {
+    if (marketsInFlightRef.current && !force) return;
+    if (force && marketsAbortRef.current) {
+      marketsAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    marketsAbortRef.current = controller;
+    marketsInFlightRef.current = true;
     try {
-      const res = await fetch('/api/markets');
+      const res = await fetchWithRetry(
+        '/api/markets',
+        { signal: controller.signal, timeoutMs: 6500 },
+        2
+      );
       if (res.ok) {
         const data = await res.json();
-        setMarkets(data.markets || []);
+        if (Array.isArray(data?.markets) && data.markets.length > 0) {
+          setMarkets(data.markets);
+          setMarketsError(null);
+        }
+      } else {
+        setMarketsError(`Market feed returned HTTP ${res.status}`);
       }
-    } catch (e) {
-      console.warn('Could not fetch markets:', e);
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') {
+        setMarketsError(e instanceof Error ? e.message : 'Market feed reconnecting');
+        console.warn('Market feed sync deferred:', e instanceof Error ? e.message : e);
+      }
+    } finally {
+      if (marketsAbortRef.current === controller) {
+        marketsInFlightRef.current = false;
+        setMarketsLoading(false);
+      }
     }
   }, []);
 
+  const refreshMarkets = useCallback(() => fetchMarkets(true), [fetchMarkets]);
+
   useEffect(() => {
     fetchMarkets();
-    const interval = setInterval(fetchMarkets, 3500);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      void fetchMarkets(false);
+    }, 4000);
+    return () => {
+      clearInterval(interval);
+      if (marketsAbortRef.current) {
+        marketsAbortRef.current.abort();
+      }
+    };
   }, [fetchMarkets]);
 
   const setMaintenanceStateLocally = useCallback(
@@ -276,7 +316,7 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const refreshPlatformStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/platform/status');
+      const res = await fetchWithRetry('/api/platform/status', { timeoutMs: 6000 }, 1);
       if (res.ok) {
         const data = await res.json();
         setMaintenanceMode(Boolean(data.maintenanceMode));
@@ -580,7 +620,7 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/alerts', {
+      const res = await fetchWithRetry('/api/alerts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({ symbol, targetPrice, condition, note }),
@@ -622,7 +662,7 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
       } else {
         const headers = await getAuthHeader();
-        await fetch(`/api/alerts/${id}`, {
+        await fetchWithRetry(`/api/alerts/${id}`, {
           method: 'DELETE',
           headers,
         });
@@ -666,7 +706,7 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
       } else {
         const headers = await getAuthHeader();
-        await fetch(`/api/alerts/${id}/reset`, {
+        await fetchWithRetry(`/api/alerts/${id}/reset`, {
           method: 'POST',
           headers,
         });
@@ -709,7 +749,7 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/watchlist/toggle', {
+      const res = await fetchWithRetry('/api/watchlist/toggle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({ symbol }),
@@ -877,11 +917,11 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // Non-blocking mirror to Cloud SQL API for parity
         getAuthHeader()
           .then((headers) =>
-            fetch('/api/orders', {
+            fetchWithRetry('/api/orders', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...headers },
               body: JSON.stringify(order),
-            })
+            }, 1)
           )
           .catch(() => {
             // Non-blocking mirror
@@ -917,11 +957,11 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     // Fallback Web3 / Guest Demo execution via backend API
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/orders', {
+      const res = await fetchWithRetry('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify(order),
-      });
+      }, 1);
 
       const data = await res.json();
 
@@ -1011,10 +1051,10 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         getAuthHeader()
           .then((headers) =>
-            fetch('/api/user/reset-balance', {
+            fetchWithRetry('/api/user/reset-balance', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...headers },
-            })
+            }, 1)
           )
           .catch(() => {});
 
@@ -1036,10 +1076,10 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/user/reset-balance', {
+      const res = await fetchWithRetry('/api/user/reset-balance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
-      });
+      }, 1);
       if (res.ok) {
         const data = await res.json();
         if (data.user) {
@@ -1084,6 +1124,9 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     <TradingContext.Provider
       value={{
         markets,
+        marketsLoading,
+        marketsError,
+        refreshMarkets,
         activeSymbol,
         setActiveSymbol,
         activeMarket,

@@ -33,6 +33,7 @@ import { MarketAsset } from '../types/index.ts';
 import { ChartDrawing, DrawingTool, DrawingLineStyle } from '../types/drawings.ts';
 import { loadDrawings, saveDrawings, clearDrawings } from '../utils/drawingStorage.ts';
 import { DrawingsManagerModal } from './DrawingsManagerModal.tsx';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 import {
   OHLCBar,
   MovingAverageSummary,
@@ -598,8 +599,101 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({ market }) =>
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
 
+    // Asynchronously hydrate real historical OHLCV candles when supported (Binance / Yahoo Finance)
+    const candleController = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetchWithRetry(
+          `/api/candles/${encodeURIComponent(market.symbol)}?timeframe=${encodeURIComponent(timeframe)}&limit=360`,
+          { signal: candleController.signal, timeoutMs: 6500 },
+          1
+        );
+        if (!res.ok || isDisposed || candleController.signal.aborted) return;
+        const payload = await res.json();
+        const rawCandles = Array.isArray(payload?.candles) ? payload.candles : [];
+        const rawVolumes = Array.isArray(payload?.volumes) ? payload.volumes : [];
+        if (rawCandles.length < 30 || isDisposed || !chartRef.current) return;
+
+        // Deduplicate & sort timestamps strictly ascending for lightweight-charts
+        const volumeByTime = new Map<number, { time: number; value: number; color: string }>();
+        for (const v of rawVolumes) {
+          if (v && Number.isFinite(v.time)) {
+            volumeByTime.set(v.time, v);
+          }
+        }
+
+        const dedupedMap = new Map<number, OHLCBar>();
+        for (const c of rawCandles) {
+          if (
+            c &&
+            Number.isFinite(c.time) &&
+            Number.isFinite(c.open) &&
+            Number.isFinite(c.high) &&
+            Number.isFinite(c.low) &&
+            Number.isFinite(c.close)
+          ) {
+            dedupedMap.set(c.time, {
+              time: c.time,
+              open: c.open,
+              high: c.high,
+              low: c.low,
+              close: c.close,
+            });
+          }
+        }
+
+        const liveBars = Array.from(dedupedMap.values()).sort((a, b) => a.time - b.time);
+        if (liveBars.length < 30 || isDisposed || !chartRef.current) return;
+
+        const liveVolumes = liveBars.map((b) => {
+          const matched = volumeByTime.get(b.time);
+          return (
+            matched || {
+              time: b.time,
+              value: 1000,
+              color: b.close >= b.open ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)',
+            }
+          );
+        });
+
+        const liveDecimals = liveBars[liveBars.length - 1].close < 10 ? 4 : 2;
+        candleDataRef.current = liveBars;
+
+        volumeSeriesRef.current?.setData(liveVolumes as any);
+        if (candleSeriesRef.current && chartType === 'candle') {
+          candleSeriesRef.current.setData(liveBars as any);
+        } else if (areaSeriesRef.current && chartType === 'area') {
+          areaSeriesRef.current.setData(
+            liveBars.map((d) => ({ time: d.time, value: d.close })) as any
+          );
+        }
+
+        const nextSma50 = calculateSMA(liveBars, 50, liveDecimals);
+        const nextSma200 = calculateSMA(liveBars, 200, liveDecimals);
+        sma50SeriesRef.current?.setData(nextSma50 as any);
+        sma200SeriesRef.current?.setData(nextSma200 as any);
+        setMaSummary(analyzeMovingAverages(liveBars, nextSma50, nextSma200));
+
+        syncRsiPane(chart, liveBars, showRsi, rsiPeriod);
+        syncAutoFibOverlay(liveBars, showAutoFibRef.current);
+
+        if (liveBars.length > 130) {
+          chart.timeScale().setVisibleLogicalRange({
+            from: liveBars.length - 130,
+            to: liveBars.length + 3,
+          });
+        } else {
+          chart.timeScale().fitContent();
+        }
+        setRenderTick((t) => t + 1);
+      } catch {
+        // Keep deterministic synthetic series seamlessly on AbortError / network hiccup
+      }
+    })();
+
     return () => {
       isDisposed = true;
+      candleController.abort();
       resizeObserver.disconnect();
       candleSeriesRef.current = null;
       areaSeriesRef.current = null;

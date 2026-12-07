@@ -38,6 +38,7 @@ import {
   verifySepoliaErc20Contract,
 } from '../config/coreTokenContract.ts';
 import { useTrading } from '../context/TradingContext.tsx';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 interface SepoliaContractToolsProps {
   activeContractAddress: string;
@@ -246,7 +247,7 @@ export const SepoliaContractTools: React.FC<SepoliaContractToolsProps> = ({
   const handleDownloadFlattenedSource = async () => {
     setDownloadingFlattened(true);
     try {
-      const res = await fetch('/api/token/coretoken/flattened');
+      const res = await fetchWithRetry('/api/token/coretoken/flattened', { timeoutMs: 7000 }, 1);
       if (!res.ok) throw new Error('Could not fetch flattened CoreToken source.');
       const text = await res.text();
       const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
@@ -269,7 +270,7 @@ export const SepoliaContractTools: React.FC<SepoliaContractToolsProps> = ({
   const handleCopyFlattenedSource = async () => {
     setDownloadingFlattened(true);
     try {
-      const res = await fetch('/api/token/coretoken/flattened');
+      const res = await fetchWithRetry('/api/token/coretoken/flattened', { timeoutMs: 7000 }, 1);
       if (!res.ok) throw new Error('Could not fetch flattened CoreToken source.');
       const text = await res.text();
       await navigator.clipboard.writeText(text);

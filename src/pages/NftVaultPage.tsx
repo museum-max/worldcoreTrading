@@ -31,6 +31,7 @@ import {
 } from '../utils/nftDownloader.ts';
 import { doc, setDoc } from 'firebase/firestore';
 import { firestoreDb } from '../lib/firebase.ts';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 const USER_NFTS_STORAGE_KEY = 'worlcore_user_nfts_';
 
@@ -124,17 +125,22 @@ export const NftVaultPage: React.FC = () => {
 
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/nft/buy', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...headers,
+      const res = await fetchWithRetry(
+        '/api/nft/buy',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...headers,
+          },
+          body: JSON.stringify({
+            nftId: purchaseNft.id,
+            currency: purchaseCurrency,
+          }),
+          timeoutMs: 8000,
         },
-        body: JSON.stringify({
-          nftId: purchaseNft.id,
-          currency: purchaseCurrency,
-        }),
-      });
+        1
+      );
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));

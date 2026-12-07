@@ -211,11 +211,16 @@ export const PortfolioPage: React.FC = () => {
     setDepositing(true);
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/user/deposit-demo', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify({ amount: add }),
-      });
+      const res = await fetchWithRetry(
+        '/api/user/deposit-demo',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ amount: add }),
+          timeoutMs: 7000,
+        },
+        1
+      );
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

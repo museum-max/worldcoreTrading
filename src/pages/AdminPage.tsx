@@ -240,11 +240,12 @@ export const AdminPage: React.FC = () => {
     setBusyUid(target.uid);
     try {
       const headers = await getAuthHeader();
-      const res = await fetch(`/api/admin/users/${encodeURIComponent(target.uid)}/role`, {
+      const res = await fetchWithRetry(`/api/admin/users/${encodeURIComponent(target.uid)}/role`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({ role: nextRole }),
-      });
+        timeoutMs: 7000,
+      }, 1);
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Failed to update user role.');
@@ -303,7 +304,7 @@ export const AdminPage: React.FC = () => {
     setSavingBalances(true);
     try {
       const headers = await getAuthHeader();
-      const res = await fetch(
+      const res = await fetchWithRetry(
         `/api/admin/users/${encodeURIComponent(editingBalanceUser.uid)}/balances`,
         {
           method: 'PATCH',
@@ -313,7 +314,9 @@ export const AdminPage: React.FC = () => {
             demoEthBalance: ethInput,
             demoCtBalance: ctInput,
           }),
-        }
+          timeoutMs: 7000,
+        },
+        1
       );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to update balances.');
@@ -336,7 +339,7 @@ export const AdminPage: React.FC = () => {
     setCreatingCampaign(true);
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/admin/campaigns', {
+      const res = await fetchWithRetry('/api/admin/campaigns', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({
@@ -348,7 +351,8 @@ export const AdminPage: React.FC = () => {
           category: newCampCategory,
           badge: newCampBadge,
         }),
-      });
+        timeoutMs: 7000,
+      }, 1);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to create campaign.');
       addToast('success', 'Campaign Created', `Published "${newCampTitle}" to CT Rewards Center.`);
@@ -368,14 +372,15 @@ export const AdminPage: React.FC = () => {
     setTogglingMaintenance(true);
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/admin/maintenance', {
+      const res = await fetchWithRetry('/api/admin/maintenance', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({
           enabled: nextEnabled,
           message: maintenanceNoticeDraft.trim() || maintenanceMessage,
         }),
-      });
+        timeoutMs: 7000,
+      }, 1);
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Failed to update platform maintenance mode.');
@@ -430,10 +435,11 @@ export const AdminPage: React.FC = () => {
     setDeletingCampaignId(id);
     try {
       const headers = await getAuthHeader();
-      const res = await fetch(`/api/admin/campaigns/${id}`, {
+      const res = await fetchWithRetry(`/api/admin/campaigns/${id}`, {
         method: 'DELETE',
         headers,
-      });
+        timeoutMs: 7000,
+      }, 1);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to delete campaign.');
       addToast('info', 'Campaign Removed', 'Reward campaign deleted from ecosystem.');

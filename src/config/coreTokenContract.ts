@@ -11,6 +11,7 @@ export {
   toChecksumAddress,
   encodeConstructorAddressArg,
 };
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 export interface TokenAllocationItem {
   label: string;
@@ -827,7 +828,7 @@ export async function verifySepoliaErc20Contract(
       if (treasuryAddress && isValidEthereumAddress(treasuryAddress)) {
         qs.set('treasury', treasuryAddress.trim());
       }
-      const res = await fetch(`/api/token/sepolia/verify?${qs.toString()}`);
+      const res = await fetchWithRetry(`/api/token/sepolia/verify?${qs.toString()}`, { timeoutMs: 7000 }, 1);
       if (res.ok) {
         const data = await res.json();
         if (data && typeof data.checksumAddress === 'string') {
@@ -927,7 +928,7 @@ export async function fetchSepoliaChainTelemetry(
   if (typeof window !== 'undefined' && isValidEthereumAddress(contractAddress)) {
     try {
       const qs = new URLSearchParams({ address: contractAddress });
-      const res = await fetch(`/api/token/sepolia/telemetry?${qs.toString()}`);
+      const res = await fetchWithRetry(`/api/token/sepolia/telemetry?${qs.toString()}`, { timeoutMs: 7000 }, 1);
       if (res.ok) {
         const data = await res.json();
         if (data && typeof data.chainId === 'number') {

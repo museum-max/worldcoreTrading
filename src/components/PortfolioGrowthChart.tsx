@@ -34,6 +34,7 @@ export const PortfolioGrowthChart: React.FC<PortfolioGrowthChartProps> = ({
   const [metricMode, setMetricMode] = useState<'balance' | 'growth'>('balance');
   const [hoveredPoint, setHoveredPoint] = useState<DataPoint | null>(null);
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
+  const [resizeTick, setResizeTick] = useState<number>(0);
 
   // Generate 30-day historical equity curve anchored to live portfolio value (shared with CSV exporter)
   const historicalData = useMemo(() => {
@@ -299,13 +300,12 @@ export const PortfolioGrowthChart: React.FC<PortfolioGrowthChartProps> = ({
         setHoveredPoint(null);
         setHoverPos(null);
       });
-  }, [filteredData, timeframe, metricMode]);
+  }, [filteredData, timeframe, metricMode, resizeTick]);
 
   // Window resize observer
   useEffect(() => {
     const handleResize = () => {
-      // Re-trigger effect by shallow copy or state
-      setTimeframe((t) => t);
+      setResizeTick((t) => t + 1);
     };
 
     window.addEventListener('resize', handleResize);

@@ -41,6 +41,7 @@ import { SepoliaContractTools } from '../components/SepoliaContractTools.tsx';
 import { AccountContractDisplay } from '../components/AccountContractDisplay.tsx';
 import { CtStakingSection } from '../components/CtStakingSection.tsx';
 import { isCtTradeSymbol } from '../utils/ctContractAddress.ts';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 export const CoreTokenPage: React.FC = () => {
   const { user, web3Account, linkWeb3Wallet, getAuthHeader, updateCtContractLocally } = useAuth();
@@ -93,29 +94,35 @@ export const CoreTokenPage: React.FC = () => {
 
   useEffect(() => {
     if (!user?.uid) return;
-    let cancelled = false;
+    const controller = new AbortController();
     setLoadingCtContract(true);
     (async () => {
       try {
         const headers = await getAuthHeader();
-        const res = await fetch('/api/token/ct-contract/me', { headers });
-        if (res.ok && !cancelled) {
+        const res = await fetchWithRetry(
+          '/api/token/ct-contract/me',
+          { headers, signal: controller.signal, timeoutMs: 6500 },
+          1
+        );
+        if (res.ok && !controller.signal.aborted) {
           const data = await res.json();
           setHasCtTrades(Boolean(data.hasCtTrades));
           if (data.ctContractAddress && data.ctContractAddress !== user.ctContractAddress) {
             updateCtContractLocally(data.ctContractAddress);
           }
         }
-      } catch {
-        // Non-blocking sync
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          // Non-blocking sync
+        }
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoadingCtContract(false);
         }
       }
     })();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [user?.uid, user?.ctContractAddress, getAuthHeader, updateCtContractLocally]);
 
@@ -127,10 +134,15 @@ export const CoreTokenPage: React.FC = () => {
     setProvisioningCt(true);
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/token/ct-contract/provision', {
-        method: 'POST',
-        headers,
-      });
+      const res = await fetchWithRetry(
+        '/api/token/ct-contract/provision',
+        {
+          method: 'POST',
+          headers,
+          timeoutMs: 7000,
+        },
+        1
+      );
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Could not assign CT trader contract address.');

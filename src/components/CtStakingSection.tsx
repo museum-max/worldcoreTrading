@@ -27,6 +27,7 @@ import { firestoreDb, handleFirestoreError, OperationType } from '../lib/firebas
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTrading } from '../context/TradingContext.tsx';
 import { CtStakeRecord, CtStakingPoolTier } from '../types/index.ts';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 const SECONDS_PER_YEAR = 365 * 24 * 60 * 60;
 
@@ -290,7 +291,7 @@ export const CtStakingSection: React.FC<CtStakingSectionProps> = ({ ctPrice }) =
 
     try {
       headers = await getAuthHeader();
-      const lockRes = await fetch('/api/staking/sync-balance', {
+      const lockRes = await fetchWithRetry('/api/staking/sync-balance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({
@@ -299,7 +300,8 @@ export const CtStakingSection: React.FC<CtStakingSectionProps> = ({ ctPrice }) =
           tierLabel: selectedTier.tierLabel,
           lockDays: selectedTier.lockDays,
         }),
-      });
+        timeoutMs: 7000,
+      }, 1);
 
       const lockData = await lockRes.json();
       if (!lockRes.ok) {
@@ -342,14 +344,15 @@ export const CtStakingSection: React.FC<CtStakingSectionProps> = ({ ctPrice }) =
     } catch (err: any) {
       if (balanceDeducted) {
         try {
-          const rollbackRes = await fetch('/api/staking/sync-balance', {
+          const rollbackRes = await fetchWithRetry('/api/staking/sync-balance', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...headers },
             body: JSON.stringify({
               action: 'rollback',
               amountCt: parsedAmount,
             }),
-          });
+            timeoutMs: 7000,
+          }, 1);
           if (rollbackRes.ok) {
             const rbData = await rollbackRes.json();
             if (rbData.demoCtBalance) {
@@ -385,14 +388,15 @@ export const CtStakingSection: React.FC<CtStakingSectionProps> = ({ ctPrice }) =
     setBusyStakeId(stake.id);
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/staking/sync-balance', {
+      const res = await fetchWithRetry('/api/staking/sync-balance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({
           action: 'claim',
           amountCt: payout,
         }),
-      });
+        timeoutMs: 7000,
+      }, 1);
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Unable to claim CT staking yield.');
@@ -436,7 +440,7 @@ export const CtStakingSection: React.FC<CtStakingSectionProps> = ({ ctPrice }) =
     setBusyStakeId(stake.id);
     try {
       const headers = await getAuthHeader();
-      const res = await fetch('/api/staking/sync-balance', {
+      const res = await fetchWithRetry('/api/staking/sync-balance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({
@@ -444,7 +448,8 @@ export const CtStakingSection: React.FC<CtStakingSectionProps> = ({ ctPrice }) =
           amountCt: stake.amountCt,
           yieldCt: finalYield,
         }),
-      });
+        timeoutMs: 7000,
+      }, 1);
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Unable to unlock CT stake.');

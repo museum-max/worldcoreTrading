@@ -39,6 +39,7 @@ export const MarketHeatmap: React.FC<MarketHeatmapProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'crypto' | 'stock' | 'ecosystem'>('all');
   const [hoveredAsset, setHoveredAsset] = useState<MarketAsset | null>(null);
   const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
+  const [resizeTick, setResizeTick] = useState<number>(0);
 
   // Filtered dataset
   const filteredMarkets = useMemo(() => {
@@ -256,12 +257,12 @@ export const MarketHeatmap: React.FC<MarketHeatmapProps> = ({
           .text(`$${asset.price.toLocaleString(undefined, { minimumFractionDigits: asset.price < 10 ? 2 : 0 })}`);
       }
     });
-  }, [filteredMarkets, sizeMetric, categoryFilter]);
+  }, [filteredMarkets, sizeMetric, categoryFilter, resizeTick]);
 
   // Window resize observer
   useEffect(() => {
     const handleResize = () => {
-      setSizeMetric((m) => m);
+      setResizeTick((t) => t + 1);
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);

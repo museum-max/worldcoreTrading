@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Sparkles,
   RefreshCw,
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useTrading } from '../context/TradingContext.tsx';
 import { MarketSentimentData, AssetSentiment, getFallbackSentiment } from '../data/fallbackSentiment.ts';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 export const MarketSentimentWidget: React.FC = () => {
   const { setActiveSymbol, setActivePage } = useTrading();
@@ -25,29 +26,49 @@ export const MarketSentimentWidget: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(false);
   const [lastRefreshed, setLastRefreshed] = useState<string>('Just now');
   const [selectedAsset, setSelectedAsset] = useState<AssetSentiment | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const fetchSentiment = async (forceRefresh = false) => {
+  const fetchSentiment = useCallback(async (forceRefresh = false) => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     try {
       const url = `/api/market-sentiment${forceRefresh ? '?refresh=true' : ''}`;
-      const res = await fetch(url);
-      if (res.ok) {
+      const res = await fetchWithRetry(
+        url,
+        { signal: controller.signal, timeoutMs: 11000 },
+        1
+      );
+      if (res.ok && !controller.signal.aborted) {
         const data = await res.json();
         if (data.sentiment) {
           setSentiment(data.sentiment);
           setLastRefreshed(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
         }
       }
-    } catch (err) {
-      console.warn('Failed to fetch sentiment, using fallback:', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Market sentiment sync deferred, keeping baseline:', err instanceof Error ? err.message : err);
+      }
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchSentiment();
-  }, []);
+    void fetchSentiment();
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+    };
+  }, [fetchSentiment]);
 
   // Helper for Fear & Greed Colors
   const getScoreColor = (score: number) => {

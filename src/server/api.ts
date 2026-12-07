@@ -52,6 +52,30 @@ import {
   fetchSepoliaChainTelemetryDirectRpc,
 } from '../config/coreTokenContract.ts';
 import { isCtTradeSymbol } from '../utils/ctContractAddress.ts';
+import {
+  INITIAL_MARKETS,
+  getLiveMarketsSnapshot,
+  getCachedMarketAsset,
+  getLiveOrderBook,
+  getLiveRecentTrades,
+  getLiveCandles,
+} from './marketFeed.ts';
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 export const apiRouter = express.Router();
 apiRouter.use(express.json());
@@ -62,155 +86,6 @@ setTimeout(() => {
     console.warn('Initial CT trader backfill notice:', err instanceof Error ? err.message : err);
   });
 }, 1500).unref();
-
-// Market asset definitions with realistic live simulated updates
-interface MarketAsset {
-  symbol: string;
-  name: string;
-  category: 'crypto' | 'stock' | 'ecosystem';
-  price: number;
-  change24h: number;
-  high24h: number;
-  low24h: number;
-  volume24h: number;
-  marketCap: number;
-  sparkline: number[];
-}
-
-const INITIAL_MARKETS: Record<string, MarketAsset> = {
-  'BTC/USDT': {
-    symbol: 'BTC/USDT',
-    name: 'Bitcoin',
-    category: 'crypto',
-    price: 91420.50,
-    change24h: 3.42,
-    high24h: 92850.00,
-    low24h: 88400.00,
-    volume24h: 48291040000,
-    marketCap: 1805000000000,
-    sparkline: [88400, 89100, 88900, 90200, 91100, 90800, 91420.50],
-  },
-  'ETH/USDT': {
-    symbol: 'ETH/USDT',
-    name: 'Ethereum',
-    category: 'crypto',
-    price: 3410.80,
-    change24h: 2.15,
-    high24h: 3495.00,
-    low24h: 3310.00,
-    volume24h: 22410300000,
-    marketCap: 410200000000,
-    sparkline: [3310, 3340, 3325, 3380, 3420, 3390, 3410.80],
-  },
-  'CT/USDT': {
-    symbol: 'CT/USDT',
-    name: 'CoreToken (EtherPulse)',
-    category: 'ecosystem',
-    price: 1.84,
-    change24h: 12.65,
-    high24h: 1.95,
-    low24h: 1.58,
-    volume24h: 18450000,
-    marketCap: 184000000,
-    sparkline: [1.58, 1.62, 1.69, 1.74, 1.71, 1.80, 1.84],
-  },
-  'SOL/USDT': {
-    symbol: 'SOL/USDT',
-    name: 'Solana',
-    category: 'crypto',
-    price: 198.45,
-    change24h: 5.12,
-    high24h: 204.00,
-    low24h: 187.20,
-    volume24h: 7650000000,
-    marketCap: 94200000000,
-    sparkline: [187.2, 190.5, 192.1, 195.4, 194.0, 199.1, 198.45],
-  },
-  'BNB/USDT': {
-    symbol: 'BNB/USDT',
-    name: 'BNB Chain',
-    category: 'crypto',
-    price: 642.30,
-    change24h: -0.84,
-    high24h: 655.00,
-    low24h: 636.50,
-    volume24h: 1950000000,
-    marketCap: 93800000000,
-    sparkline: [648, 652, 649, 641, 645, 639, 642.30],
-  },
-  'XRP/USDT': {
-    symbol: 'XRP/USDT',
-    name: 'Ripple',
-    category: 'crypto',
-    price: 1.48,
-    change24h: 4.80,
-    high24h: 1.55,
-    low24h: 1.39,
-    volume24h: 5200000000,
-    marketCap: 84000000000,
-    sparkline: [1.39, 1.41, 1.40, 1.45, 1.44, 1.50, 1.48],
-  },
-  'NVDA/USD': {
-    symbol: 'NVDA/USD',
-    name: 'NVIDIA Corp',
-    category: 'stock',
-    price: 142.25,
-    change24h: 2.85,
-    high24h: 144.50,
-    low24h: 139.10,
-    volume24h: 14200000000,
-    marketCap: 3480000000000,
-    sparkline: [139.1, 140.2, 141.5, 140.8, 143.0, 142.25],
-  },
-  'AAPL/USD': {
-    symbol: 'AAPL/USD',
-    name: 'Apple Inc',
-    category: 'stock',
-    price: 236.40,
-    change24h: 0.95,
-    high24h: 238.10,
-    low24h: 234.20,
-    volume24h: 9800000000,
-    marketCap: 3580000000000,
-    sparkline: [234.2, 235.0, 235.8, 236.1, 237.0, 236.40],
-  },
-  'TSLA/USD': {
-    symbol: 'TSLA/USD',
-    name: 'Tesla Inc',
-    category: 'stock',
-    price: 312.80,
-    change24h: 6.40,
-    high24h: 322.00,
-    low24h: 295.50,
-    volume24h: 16500000000,
-    marketCap: 998000000000,
-    sparkline: [295.5, 301.2, 308.0, 305.5, 315.0, 312.80],
-  },
-  'MSFT/USD': {
-    symbol: 'MSFT/USD',
-    name: 'Microsoft Corp',
-    category: 'stock',
-    price: 428.15,
-    change24h: -0.42,
-    high24h: 432.00,
-    low24h: 425.80,
-    volume24h: 8400000000,
-    marketCap: 3180000000000,
-    sparkline: [430.0, 431.5, 429.0, 427.5, 429.2, 428.15],
-  },
-  'SPY/USD': {
-    symbol: 'SPY/USD',
-    name: 'SPDR S&P 500 ETF',
-    category: 'stock',
-    price: 598.60,
-    change24h: 0.72,
-    high24h: 601.20,
-    low24h: 594.80,
-    volume24h: 32000000000,
-    marketCap: 580000000000,
-    sparkline: [594.8, 596.0, 597.5, 598.1, 599.0, 598.60],
-  },
-};
 
 // Health Check
 apiRouter.get('/health', async (_req, res) => {
@@ -226,72 +101,63 @@ apiRouter.get('/health', async (_req, res) => {
   }
 });
 
-// Markets list
-apiRouter.get('/markets', (_req, res) => {
-  // Add realistic micro-variations for live terminal feel
-  const markets = Object.values(INITIAL_MARKETS).map((m) => {
-    const jitter = (Math.random() - 0.49) * 0.001; // tiny tick
-    const updatedPrice = +(m.price * (1 + jitter)).toFixed(m.price < 10 ? 4 : 2);
-    return {
-      ...m,
-      price: updatedPrice,
-    };
-  });
-  res.json({ markets });
+// Markets list (live multi-provider crypto + equity feeds with deterministic fallback)
+apiRouter.get('/markets', async (_req, res) => {
+  try {
+    const markets = await getLiveMarketsSnapshot();
+    res.json({ markets, updatedAt: new Date().toISOString() });
+  } catch (err: any) {
+    console.warn('Markets snapshot fallback:', err?.message || err);
+    res.json({ markets: Object.values(INITIAL_MARKETS), isFallback: true });
+  }
 });
 
 // Order book snapshot
-apiRouter.get('/orderbook/:symbol', (req, res) => {
-  const symbol = decodeURIComponent(req.params.symbol || 'BTC/USDT');
-  const market = INITIAL_MARKETS[symbol] || INITIAL_MARKETS['BTC/USDT'];
-  const basePrice = market.price;
-  const spreadPercent = 0.0003;
-  const spread = basePrice * spreadPercent;
-
-  const bids = [];
-  const asks = [];
-
-  for (let i = 1; i <= 12; i++) {
-    const bidPrice = +(basePrice - spread * i * 0.8).toFixed(basePrice < 10 ? 4 : 2);
-    const bidSize = +(Math.random() * 2.5 + 0.1).toFixed(4);
-    bids.push([bidPrice, bidSize, +(bidPrice * bidSize).toFixed(2)]);
-
-    const askPrice = +(basePrice + spread * i * 0.8).toFixed(basePrice < 10 ? 4 : 2);
-    const askSize = +(Math.random() * 2.5 + 0.1).toFixed(4);
-    asks.push([askPrice, askSize, +(askPrice * askSize).toFixed(2)]);
+apiRouter.get('/orderbook/:symbol', async (req, res) => {
+  try {
+    const symbol = decodeURIComponent(req.params.symbol || 'BTC/USDT');
+    const book = await getLiveOrderBook(symbol);
+    res.json(book);
+  } catch (err: any) {
+    console.warn('Orderbook fallback:', err?.message || err);
+    const symbol = decodeURIComponent(req.params.symbol || 'BTC/USDT');
+    const market = getCachedMarketAsset(symbol);
+    res.json({
+      symbol,
+      lastPrice: market.price,
+      spread: +(market.price * 0.0004).toFixed(market.price < 10 ? 4 : 2),
+      bids: [],
+      asks: [],
+      timestamp: Date.now(),
+      source: 'fallback',
+    });
   }
-
-  res.json({
-    symbol,
-    lastPrice: basePrice,
-    spread: +spread.toFixed(4),
-    bids,
-    asks,
-    timestamp: Date.now(),
-  });
 });
 
 // Recent trades
-apiRouter.get('/trades/recent/:symbol', (req, res) => {
-  const symbol = decodeURIComponent(req.params.symbol || 'BTC/USDT');
-  const market = INITIAL_MARKETS[symbol] || INITIAL_MARKETS['BTC/USDT'];
-  const basePrice = market.price;
+apiRouter.get('/trades/recent/:symbol', async (req, res) => {
+  try {
+    const symbol = decodeURIComponent(req.params.symbol || 'BTC/USDT');
+    const data = await getLiveRecentTrades(symbol);
+    res.json(data);
+  } catch (err: any) {
+    console.warn('Recent trades fallback:', err?.message || err);
+    res.json({ trades: [], source: 'fallback' });
+  }
+});
 
-  const mockRecent = Array.from({ length: 20 }).map((_, idx) => {
-    const isBuy = Math.random() > 0.48;
-    const delta = (Math.random() - 0.5) * 0.002 * basePrice;
-    const price = +(basePrice + delta).toFixed(basePrice < 10 ? 4 : 2);
-    const amount = +(Math.random() * 1.8 + 0.05).toFixed(4);
-    return {
-      id: `trade_${Date.now() - idx * 2400}`,
-      price,
-      amount,
-      side: isBuy ? 'buy' : 'sell',
-      time: new Date(Date.now() - idx * 2400).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-    };
-  });
-
-  res.json({ trades: mockRecent });
+// Historical OHLCV candles for live TradingView chart
+apiRouter.get('/candles/:symbol', async (req, res) => {
+  try {
+    const symbol = decodeURIComponent(req.params.symbol || 'BTC/USDT');
+    const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe : '15m';
+    const limit = parseInt(String(req.query.limit || '360'), 10);
+    const data = await getLiveCandles(symbol, timeframe, Number.isFinite(limit) ? limit : 360);
+    res.json(data);
+  } catch (err: any) {
+    console.warn('Candles endpoint fallback:', err?.message || err);
+    res.json({ candles: [], volumes: [], source: 'simulated' });
+  }
 });
 
 // Auth Sync / Upsert user profile in Cloud SQL
@@ -388,7 +254,7 @@ apiRouter.post('/user/reset-balance', requireAuth, async (req: AuthRequest, res)
 
 // CoreToken (CT) ERC-20 Smart Contract & Market Spec
 apiRouter.get('/token/coretoken', (_req, res) => {
-  const ctMarket = INITIAL_MARKETS['CT/USDT'];
+  const ctMarket = getCachedMarketAsset('CT/USDT');
   res.json({
     ...CORETOKEN_SPEC,
     compilerMetadata: CORETOKEN_COMPILER_METADATA,
@@ -1060,6 +926,36 @@ apiRouter.post('/rewards/claim', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
+// Safe admin privilege status probe (returns 200 { isAdmin: boolean } without throwing 403 console errors on normal logins)
+apiRouter.get('/auth/admin-status', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    if (!req.user?.firebaseVerified || req.user.isWeb3) {
+      return res.json({ isAdmin: false });
+    }
+    const normalizedEmail = req.user.email?.trim().toLowerCase();
+    const isRootAdmin =
+      normalizedEmail === 'joaquineleonardo@gmail.com' && req.user.emailVerified === true;
+
+    let dbUser = await getUser(req.user.uid);
+    if (!dbUser && isRootAdmin) {
+      dbUser = await getOrCreateUser(
+        req.user.uid,
+        req.user.email,
+        req.user.name,
+        req.user.picture,
+        undefined,
+        true
+      );
+    }
+
+    return res.json({
+      isAdmin: Boolean(dbUser?.role === 'admin' || isRootAdmin),
+    });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Failed to check administrator status' });
+  }
+});
+
 // Admin endpoints (Strictly protected by verified Firebase ID token + Admin RBAC)
 apiRouter.get('/admin/session', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
   try {
@@ -1326,8 +1222,14 @@ apiRouter.get('/platform/status', async (_req, res) => {
     const status = await getPlatformMaintenanceState();
     res.json(status);
   } catch (error: any) {
-    console.error('Error reading platform status:', error);
-    res.status(500).json({ error: error.message || 'Failed to read platform status' });
+    console.warn('Platform status fallback:', error?.message || error);
+    res.json({
+      maintenanceMode: false,
+      maintenanceMessage:
+        'Scheduled institutional liquidity & protocol maintenance is in progress. Trading terminal access and new order execution are temporarily paused for non-admin accounts.',
+      updatedBy: 'system',
+      updatedAt: new Date().toISOString(),
+    });
   }
 });
 
@@ -1502,13 +1404,17 @@ Return strictly a valid JSON array of objects without Markdown formatting or cod
       throw new Error('Gemini API key not configured');
     }
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-      },
-    });
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          tools: [{ googleSearch: {} }],
+        },
+      }),
+      9000,
+      'Gemini News Search'
+    );
 
     const rawText = response.text || '';
     const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
@@ -1622,7 +1528,7 @@ apiRouter.get('/market-sentiment', async (req, res) => {
   try {
     const marketSnapshot = ['BTC/USDT', 'ETH/USDT', 'CT/USDT', 'SOL/USDT', 'NVDA/USD']
       .map((sym) => {
-        const m = INITIAL_MARKETS[sym];
+        const m = getCachedMarketAsset(sym);
         return `${m.symbol} (${m.name}): price=$${m.price}, change24h=${m.change24h >= 0 ? '+' : ''}${m.change24h}%, high24h=$${m.high24h}, low24h=$${m.low24h}, volume24h=$${m.volume24h.toLocaleString()}`;
       })
       .join('\n');
@@ -1647,77 +1553,81 @@ Generate scores (0-100) and concise catalysts for BTC/USDT, ETH/USDT, CT/USDT (C
       throw new Error('Gemini API key not configured');
     }
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        systemInstruction:
-          'You are the Chief Quantitative Strategist for WORLCORE TRADE. Always score and analyze the market snapshot provided in the prompt and output strictly JSON matching the schema.',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            overallScore: { type: Type.NUMBER },
-            classification: { type: Type.STRING },
-            previousScore: { type: Type.NUMBER },
-            lastWeekScore: { type: Type.NUMBER },
-            lastMonthScore: { type: Type.NUMBER },
-            marketPhase: { type: Type.STRING },
-            summary: { type: Type.STRING },
-            dominantDriver: { type: Type.STRING },
-            factors: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  name: { type: Type.STRING },
-                  score: { type: Type.NUMBER },
-                  weight: { type: Type.STRING },
-                  trend: { type: Type.STRING },
-                  description: { type: Type.STRING },
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are the Chief Quantitative Strategist for WORLCORE TRADE. Always score and analyze the market snapshot provided in the prompt and output strictly JSON matching the schema.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overallScore: { type: Type.NUMBER },
+              classification: { type: Type.STRING },
+              previousScore: { type: Type.NUMBER },
+              lastWeekScore: { type: Type.NUMBER },
+              lastMonthScore: { type: Type.NUMBER },
+              marketPhase: { type: Type.STRING },
+              summary: { type: Type.STRING },
+              dominantDriver: { type: Type.STRING },
+              factors: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    score: { type: Type.NUMBER },
+                    weight: { type: Type.STRING },
+                    trend: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                  },
+                  required: ['name', 'score', 'weight', 'trend', 'description'],
                 },
-                required: ['name', 'score', 'weight', 'trend', 'description'],
+              },
+              assetSentiments: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    symbol: { type: Type.STRING },
+                    name: { type: Type.STRING },
+                    score: { type: Type.NUMBER },
+                    sentiment: { type: Type.STRING },
+                    signal: { type: Type.STRING },
+                    catalyst: { type: Type.STRING },
+                    supportLevel: { type: Type.STRING },
+                    resistanceLevel: { type: Type.STRING },
+                    momentum: { type: Type.STRING },
+                  },
+                  required: ['symbol', 'name', 'score', 'sentiment', 'signal', 'catalyst', 'supportLevel', 'resistanceLevel', 'momentum'],
+                },
+              },
+              keyInsights: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
               },
             },
-            assetSentiments: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  symbol: { type: Type.STRING },
-                  name: { type: Type.STRING },
-                  score: { type: Type.NUMBER },
-                  sentiment: { type: Type.STRING },
-                  signal: { type: Type.STRING },
-                  catalyst: { type: Type.STRING },
-                  supportLevel: { type: Type.STRING },
-                  resistanceLevel: { type: Type.STRING },
-                  momentum: { type: Type.STRING },
-                },
-                required: ['symbol', 'name', 'score', 'sentiment', 'signal', 'catalyst', 'supportLevel', 'resistanceLevel', 'momentum'],
-              },
-            },
-            keyInsights: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
+            required: [
+              'overallScore',
+              'classification',
+              'previousScore',
+              'lastWeekScore',
+              'lastMonthScore',
+              'marketPhase',
+              'summary',
+              'dominantDriver',
+              'factors',
+              'assetSentiments',
+              'keyInsights',
+            ],
           },
-          required: [
-            'overallScore',
-            'classification',
-            'previousScore',
-            'lastWeekScore',
-            'lastMonthScore',
-            'marketPhase',
-            'summary',
-            'dominantDriver',
-            'factors',
-            'assetSentiments',
-            'keyInsights',
-          ],
         },
-      },
-    });
+      }),
+      9000,
+      'Gemini Market Sentiment'
+    );
 
     const rawText = (response.text || '').trim();
     let parsedData: any = null;
@@ -1802,6 +1712,85 @@ function classifyScore(score: number): string {
   return 'Extreme Greed';
 }
 
+function buildFallbackAssetSentiment(params: {
+  symbol: string;
+  assetName: string;
+  category: string;
+  livePrice: number;
+  change24h: number;
+  rangePositionPct: number;
+  volume24h: number;
+}) {
+  const { symbol, assetName, category, livePrice, change24h, rangePositionPct, volume24h } = params;
+  const baseTicker = symbol.split('/')[0].toUpperCase();
+  const momentumBoost = Math.max(-28, Math.min(28, change24h * 3.4));
+  const rangeBoost = (rangePositionPct - 50) * 0.35;
+  const overallScore = clampScore(52 + momentumBoost + rangeBoost, 55);
+  const socialScore = clampScore(overallScore + (change24h >= 0 ? 4 : -4), overallScore);
+  const marketTrendScore = clampScore(50 + momentumBoost * 1.15, overallScore);
+  const technicalScore = clampScore(45 + rangePositionPct * 0.45, overallScore);
+  const sentimentLabel = classifyScore(overallScore);
+
+  const tradingBias =
+    overallScore >= 75
+      ? 'Strong Buy'
+      : overallScore >= 58
+      ? 'Accumulate'
+      : overallScore >= 45
+      ? 'Neutral'
+      : overallScore >= 28
+      ? 'Cautious'
+      : 'Strong Sell';
+
+  const priceDisplay = `$${livePrice.toLocaleString(undefined, {
+    minimumFractionDigits: livePrice < 10 ? 4 : 2,
+    maximumFractionDigits: livePrice < 10 ? 4 : 2,
+  })}`;
+
+  return {
+    symbol,
+    assetName,
+    category,
+    overallScore,
+    sentimentLabel,
+    tradingBias,
+    confidence: 78,
+    socialScore,
+    marketTrendScore,
+    technicalScore,
+    socialVelocity:
+      Math.abs(change24h) >= 4
+        ? 'Surging Mention Volume'
+        : change24h >= 1
+        ? 'Constructive Social Momentum'
+        : 'Steady Community Flow',
+    retailVsInstitutional:
+      volume24h > 10_000_000_000
+        ? 'Institutional Spot Flow Dominant'
+        : 'Balanced Spot & Retail Flow',
+    summary: `${assetName} (${symbol}) is trading at ${priceDisplay} (${
+      change24h >= 0 ? '+' : ''
+    }${change24h.toFixed(2)}% over 24h), sitting near ${rangePositionPct.toFixed(
+      0
+    )}% of its intraday range. Quantitative order-flow and momentum telemetry indicate a ${sentimentLabel.toLowerCase()} bias.`,
+    bullishDrivers: [
+      `${baseTicker} trading ${change24h >= 0 ? 'above' : 'near'} intraday equilibrium at ${priceDisplay}`,
+      `24h turnover holding steady at $${(volume24h / 1e6).toFixed(1)}M across connected venues`,
+      `Range strength at ${rangePositionPct.toFixed(0)}% supports dip-accumulation liquidity`,
+    ],
+    bearishRisks: [
+      `Short-term profit-taking risk near 24h range highs`,
+      `Cross-market volatility spillover around macro liquidity windows`,
+    ],
+    trendingTopics: [`#${baseTicker}`, '#OrderFlow', '#SpotLiquidity', '#TechnicalStructure'],
+    analyzedPrice: livePrice,
+    analyzedChange24h: change24h,
+    updatedAt: new Date().toISOString(),
+    model: 'quantitative-baseline',
+    isFallback: true,
+  };
+}
+
 apiRouter.get('/asset-sentiment', async (req, res) => {
   const rawSymbol = typeof req.query.symbol === 'string' ? req.query.symbol.trim() : '';
   const symbol = rawSymbol || 'BTC/USDT';
@@ -1816,15 +1805,11 @@ apiRouter.get('/asset-sentiment', async (req, res) => {
     return res.json({ ...assetSentimentCache[cacheKey].data, cached: true });
   }
 
-  const ai = getGeminiClient();
-  if (!ai) {
-    return res.status(503).json({
-      error: 'Gemini API key is not configured on the server. Please configure GEMINI_API_KEY in Settings > Secrets.',
-      code: 'GEMINI_KEY_MISSING',
-    });
-  }
-
-  const knownMarket = INITIAL_MARKETS[symbol] || INITIAL_MARKETS[cacheKey];
+  const knownMarket = INITIAL_MARKETS[symbol]
+    ? getCachedMarketAsset(symbol)
+    : INITIAL_MARKETS[cacheKey]
+    ? getCachedMarketAsset(cacheKey)
+    : undefined;
   const queryPrice = Number(req.query.price);
   const queryChange = Number(req.query.change24h);
   const assetName = knownMarket?.name || (typeof req.query.name === 'string' && req.query.name.trim()) || symbol.split('/')[0];
@@ -1838,6 +1823,22 @@ apiRouter.get('/asset-sentiment', async (req, res) => {
   const rangeSpan = Math.max(high24h - low24h, 1e-9);
   const rangePositionPct = Math.max(0, Math.min(100, ((livePrice - low24h) / rangeSpan) * 100));
   const sparkline = knownMarket?.sparkline || [low24h, livePrice];
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    const analysis = buildFallbackAssetSentiment({
+      symbol,
+      assetName,
+      category,
+      livePrice,
+      change24h,
+      rangePositionPct,
+      volume24h,
+    });
+    const payload = { success: true, analysis, isFallback: true };
+    assetSentimentCache[cacheKey] = { timestamp: Date.now(), data: payload };
+    return res.json({ ...payload, cached: false });
+  }
 
   const baseTicker = symbol.split('/')[0].toUpperCase();
   const cachedNewsPool = [
@@ -1887,12 +1888,10 @@ Evaluate:
 13. trendingTopics: 3 to 4 short hashtag/topic strings (e.g., "#${baseTicker}", "SpotLiquidity", "BreakoutWatch").`;
 
   const modelName = 'gemini-4-hydrogen';
-  const maxAttempts = 2;
-  let lastError: any = null;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      const response = await ai.models.generateContent({
+  try {
+    const response = await withTimeout(
+      ai.models.generateContent({
         model: modelName,
         contents: prompt,
         config: {
@@ -1943,89 +1942,70 @@ Evaluate:
             ],
           },
         },
-      });
+      }),
+      8500,
+      'Gemini Asset Sentiment'
+    );
 
-      const rawText = (response.text || '').trim();
-      const cleanJson = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
-      const firstBrace = cleanJson.indexOf('{');
-      const lastBrace = cleanJson.lastIndexOf('}');
-      if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-        throw new Error('Gemini returned a non-JSON sentiment response.');
-      }
-
-      const parsed = JSON.parse(cleanJson.substring(firstBrace, lastBrace + 1));
-      const overallScore = clampScore(parsed.overallScore, 50);
-
-      const analysis = {
-        symbol,
-        assetName,
-        category,
-        overallScore,
-        sentimentLabel: parsed.sentimentLabel || classifyScore(overallScore),
-        tradingBias: parsed.tradingBias || 'Neutral',
-        confidence: clampScore(parsed.confidence, 75),
-        socialScore: clampScore(parsed.socialScore, overallScore),
-        marketTrendScore: clampScore(parsed.marketTrendScore, overallScore),
-        technicalScore: clampScore(parsed.technicalScore, overallScore),
-        socialVelocity: parsed.socialVelocity || 'Steady Social Activity',
-        retailVsInstitutional: parsed.retailVsInstitutional || 'Balanced Order Flow',
-        summary: parsed.summary || `Sentiment analysis completed for ${symbol}.`,
-        bullishDrivers: Array.isArray(parsed.bullishDrivers) ? parsed.bullishDrivers.slice(0, 3) : [],
-        bearishRisks: Array.isArray(parsed.bearishRisks) ? parsed.bearishRisks.slice(0, 3) : [],
-        trendingTopics: Array.isArray(parsed.trendingTopics) ? parsed.trendingTopics.slice(0, 4) : [`#${baseTicker}`],
-        analyzedPrice: livePrice,
-        analyzedChange24h: change24h,
-        updatedAt: new Date().toISOString(),
-        model: modelName,
-      };
-
-      const payload = { success: true, analysis };
-      assetSentimentCache[cacheKey] = {
-        timestamp: Date.now(),
-        data: payload,
-      };
-
-      return res.json({ ...payload, cached: false });
-    } catch (err: any) {
-      lastError = err;
-      const status = typeof err?.status === 'number' ? err.status : 0;
-      const msg = String(err?.message || '');
-      const isNonRetryable =
-        status === 400 ||
-        status === 401 ||
-        status === 403 ||
-        status === 404 ||
-        msg.includes('API_KEY_INVALID') ||
-        msg.includes('PERMISSION_DENIED');
-
-      if (isNonRetryable || attempt === maxAttempts) {
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+    const rawText = (response.text || '').trim();
+    const cleanJson = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
+    const firstBrace = cleanJson.indexOf('{');
+    const lastBrace = cleanJson.lastIndexOf('}');
+    if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+      throw new Error('Gemini returned a non-JSON sentiment response.');
     }
-  }
 
-  const errMsg = String(lastError?.message || 'Failed to analyze asset sentiment via Gemini API');
-  const rawStatus = typeof lastError?.status === 'number' ? lastError.status : 0;
+    const parsed = JSON.parse(cleanJson.substring(firstBrace, lastBrace + 1));
+    const overallScore = clampScore(parsed.overallScore, 50);
 
-  if (rawStatus === 429 || errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED') || errMsg.includes('quota')) {
-    return res.status(429).json({
-      error: 'Gemini API rate limit or quota reached. Please wait a moment and click Re-Analyze, or select a billing-enabled key in Settings > Secrets.',
-      code: 'RESOURCE_EXHAUSTED',
+    const analysis = {
+      symbol,
+      assetName,
+      category,
+      overallScore,
+      sentimentLabel: parsed.sentimentLabel || classifyScore(overallScore),
+      tradingBias: parsed.tradingBias || 'Neutral',
+      confidence: clampScore(parsed.confidence, 75),
+      socialScore: clampScore(parsed.socialScore, overallScore),
+      marketTrendScore: clampScore(parsed.marketTrendScore, overallScore),
+      technicalScore: clampScore(parsed.technicalScore, overallScore),
+      socialVelocity: parsed.socialVelocity || 'Steady Social Activity',
+      retailVsInstitutional: parsed.retailVsInstitutional || 'Balanced Order Flow',
+      summary: parsed.summary || `Sentiment analysis completed for ${symbol}.`,
+      bullishDrivers: Array.isArray(parsed.bullishDrivers) ? parsed.bullishDrivers.slice(0, 3) : [],
+      bearishRisks: Array.isArray(parsed.bearishRisks) ? parsed.bearishRisks.slice(0, 3) : [],
+      trendingTopics: Array.isArray(parsed.trendingTopics) ? parsed.trendingTopics.slice(0, 4) : [`#${baseTicker}`],
+      analyzedPrice: livePrice,
+      analyzedChange24h: change24h,
+      updatedAt: new Date().toISOString(),
+      model: modelName,
+    };
+
+    const payload = { success: true, analysis };
+    assetSentimentCache[cacheKey] = {
+      timestamp: Date.now(),
+      data: payload,
+    };
+
+    return res.json({ ...payload, cached: false });
+  } catch (err: any) {
+    console.warn(`Asset sentiment fallback (${symbol}):`, err?.message || err);
+    const analysis = buildFallbackAssetSentiment({
+      symbol,
+      assetName,
+      category,
+      livePrice,
+      change24h,
+      rangePositionPct,
+      volume24h,
     });
+    const fallbackPayload = { success: true, analysis, isFallback: true };
+    assetSentimentCache[cacheKey] = {
+      timestamp: Date.now(),
+      data: fallbackPayload,
+    };
+    return res.json({ ...fallbackPayload, cached: false });
   }
-
-  if (rawStatus === 403 || rawStatus === 400 || errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')) {
-    return res.status(rawStatus || 400).json({
-      error: 'Gemini API authentication error. Please verify your API key in Settings > Secrets.',
-      code: 'API_KEY_ERROR',
-    });
-  }
-
-  return res.status(502).json({
-    error: errMsg,
-    code: 'GEMINI_UPSTREAM_ERROR',
-  });
 });
 
 // Paper Trading Performance Leaderboard (privacy-safe public rankings + optional current user highlight)
@@ -2037,8 +2017,8 @@ apiRouter.get('/leaderboard', optionalAuth, async (req: AuthRequest, res) => {
     const rawLimit = parseInt(String(req.query.limit || '25'), 10);
     const limit = Number.isFinite(rawLimit) ? Math.max(5, Math.min(100, rawLimit)) : 25;
 
-    const ctPrice = INITIAL_MARKETS['CT/USDT']?.price || 1.84;
-    const ethPrice = INITIAL_MARKETS['ETH/USDT']?.price || 3410.8;
+    const ctPrice = getCachedMarketAsset('CT/USDT').price || 1.84;
+    const ethPrice = getCachedMarketAsset('ETH/USDT').price || 1456.0;
 
     const result = await getLeaderboardEntries({
       ctPrice,
@@ -2053,6 +2033,11 @@ apiRouter.get('/leaderboard', optionalAuth, async (req: AuthRequest, res) => {
     console.error('Error building paper trading leaderboard:', error);
     res.status(500).json({ error: error.message || 'Failed to load paper trading leaderboard' });
   }
+});
+
+// Ensure unmatched /api/* routes return JSON 404 instead of falling through to Vite's SPA HTML fallback
+apiRouter.use((_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found' });
 });
 
 

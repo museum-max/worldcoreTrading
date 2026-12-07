@@ -1,3 +1,4 @@
+import http from 'http';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -40,16 +41,30 @@ async function startServer() {
   const app = express();
   app.use(express.json());
 
+  const httpServer = http.createServer(app);
+  httpServer.on('clientError', (err: NodeJS.ErrnoException, socket) => {
+    if (err?.code === 'ECONNRESET' || !socket.writable) return;
+    socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+  });
+
   // API routes
   app.use('/api', apiRouter);
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
+    const isHmrEnabled = process.env.DISABLE_HMR !== 'true';
+    const isHttpsPreview = (process.env.APP_URL || '').startsWith('https://');
+
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
-        watch: process.env.DISABLE_HMR === 'true' ? null : {},
+        hmr: isHmrEnabled,
+        ws: {
+          server: httpServer,
+          path: '/vite-hmr',
+          ...(isHttpsPreview ? { clientPort: 443 } : {}),
+        },
+        watch: isHmrEnabled ? {} : null,
       },
       appType: 'spa',
     });
@@ -62,7 +77,7 @@ async function startServer() {
     });
   }
 
-  app.listen(port, host, () => {
+  httpServer.listen(port, host, () => {
     console.log(`WORLCORE TRADE server running on http://${host}:${port} (${isProduction ? 'production' : 'development'})`);
   });
 }

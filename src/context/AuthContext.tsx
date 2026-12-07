@@ -14,6 +14,7 @@ import { auth, googleAuthProvider, firestoreDb, OperationType, handleFirestoreEr
 import { getActiveSepoliaContractAddress } from '../config/coreTokenContract.ts';
 import { UserProfile, TotpSecurityConfig } from '../types/index.ts';
 import { verifyTotpToken, verifyAndConsumeBackupCode } from '../utils/totp.ts';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 const ROOT_ADMIN_EMAIL = 'joaquineleonardo@gmail.com';
 const HIGH_VALUE_STEPUP_TTL_MS = 15 * 60 * 1000; // 15 minutes
@@ -38,21 +39,6 @@ function setSessionVerifiedUid(uid: string | null): void {
   } catch {
     // Ignore storage restrictions
   }
-}
-
-async function fetchWithRetry(url: string, options: RequestInit = {}, retries = 2): Promise<Response> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      return await fetch(url, options);
-    } catch (err) {
-      lastErr = err;
-      if (attempt < retries) {
-        await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
-      }
-    }
-  }
-  throw lastErr;
 }
 
 interface Web3Account {
@@ -131,7 +117,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     try {
       const token = await fbUser.getIdToken();
-      const res = await fetchWithRetry('/api/admin/session', {
+      const res = await fetchWithRetry('/api/auth/admin-status', {
         headers: { Authorization: `Bearer ${token}` },
       }, 1);
       if (res.ok) {
@@ -641,11 +627,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       try {
         const headers = await getAuthHeader();
-        const res = await fetch('/api/user/link-wallet', {
+        const res = await fetchWithRetry('/api/user/link-wallet', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...headers },
           body: JSON.stringify({ walletAddress: address }),
-        });
+        }, 1);
         if (res.ok && !auth.currentUser) {
           const data = await res.json();
           setUser(data.user);

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, ArrowDown } from 'lucide-react';
 import { MarketAsset } from '../types/index.ts';
+import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 interface OrderBookProps {
   market: MarketAsset;
@@ -11,25 +12,44 @@ export const OrderBook: React.FC<OrderBookProps> = ({ market, onSelectPrice }) =
   const [bids, setBids] = useState<number[][]>([]);
   const [asks, setAsks] = useState<number[][]>([]);
   const [spread, setSpread] = useState<number>(0);
+  const inFlightRef = useRef<boolean>(false);
 
   useEffect(() => {
+    const controller = new AbortController();
+    inFlightRef.current = false;
+
     const fetchOrderBook = async () => {
+      if (inFlightRef.current || controller.signal.aborted) return;
+      inFlightRef.current = true;
       try {
-        const res = await fetch(`/api/orderbook/${encodeURIComponent(market.symbol)}`);
-        if (res.ok) {
+        const res = await fetchWithRetry(
+          `/api/orderbook/${encodeURIComponent(market.symbol)}`,
+          { signal: controller.signal, timeoutMs: 5500 },
+          1
+        );
+        if (res.ok && !controller.signal.aborted) {
           const data = await res.json();
-          setBids(data.bids || []);
-          setAsks(data.asks || []);
-          setSpread(data.spread || 0);
+          setBids(Array.isArray(data.bids) ? data.bids : []);
+          setAsks(Array.isArray(data.asks) ? data.asks : []);
+          setSpread(typeof data.spread === 'number' ? data.spread : 0);
         }
-      } catch (err) {
-        console.warn('Failed to fetch order book:', err);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.warn('Order book sync deferred:', err instanceof Error ? err.message : err);
+        }
+      } finally {
+        inFlightRef.current = false;
       }
     };
 
-    fetchOrderBook();
-    const interval = setInterval(fetchOrderBook, 3000);
-    return () => clearInterval(interval);
+    void fetchOrderBook();
+    const interval = setInterval(() => {
+      void fetchOrderBook();
+    }, 3000);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
   }, [market.symbol]);
 
   // Calculate cumulative totals for depth visualizer
@@ -67,7 +87,7 @@ export const OrderBook: React.FC<OrderBookProps> = ({ market, onSelectPrice }) =
       <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#0D121C] border-b border-[#1A2234]">
         <span className="text-xs font-semibold text-gray-200 tracking-wider uppercase">Order Book</span>
         <span className="text-[11px] font-mono text-gray-400">
-          Spread: <strong className="text-[#D4AF37]">${spread.toFixed(2)}</strong>
+          Spread: <strong className="text-[#D4AF37]">${spread.toFixed(market.price < 10 ? 4 : 2)}</strong>
         </span>
       </div>
 
