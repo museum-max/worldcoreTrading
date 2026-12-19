@@ -46,6 +46,7 @@ service cloud.firestore {
           'photoURL',
           'role',
           'walletAddress',
+          'tronAddress',
           'ctContractAddress',
           'demoUsdBalance',
           'demoEthBalance',
@@ -59,6 +60,7 @@ service cloud.firestore {
         (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1024)) &&
         (!('role' in data) || (data.role in ['user', 'admin'])) &&
         (!('walletAddress' in data) || (data.walletAddress is string && data.walletAddress.size() <= 64)) &&
+        (!('tronAddress' in data) || (data.tronAddress is string && data.tronAddress.size() <= 64 && data.tronAddress.matches('^$|^T[1-9A-HJ-NP-Za-km-z]{33}$'))) &&
         (!('ctContractAddress' in data) || (data.ctContractAddress is string && data.ctContractAddress.size() <= 64)) &&
         (!('demoUsdBalance' in data) || (data.demoUsdBalance is string && data.demoUsdBalance.size() <= 32)) &&
         (!('demoEthBalance' in data) || (data.demoEthBalance is string && data.demoEthBalance.size() <= 32)) &&

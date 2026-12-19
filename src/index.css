@@ -4,8 +4,9 @@
   body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: #07090e;
-    color: #e2e8f0;
+    color: #f1f5f9;
     overflow-x: hidden;
+    letter-spacing: 0.005em;
   }
 
   .font-brand {
@@ -14,7 +15,17 @@
 
   .font-mono-numbers {
     font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum" 1, "zero" 1;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid rgba(212, 175, 55, 0.75);
+    outline-offset: 2px;
   }
 }
 
@@ -37,28 +48,48 @@
   background: #d4af37;
 }
 
-/* Shimmer & Gold glow utilities */
+/* Subtle accent helpers */
 .gold-glow {
-  box-shadow: 0 0 25px -5px rgba(212, 175, 55, 0.25);
+  box-shadow: 0 0 25px -5px rgba(212, 175, 55, 0.2);
 }
 
 .gold-glow-subtle {
-  box-shadow: 0 0 15px -3px rgba(212, 175, 55, 0.15);
+  box-shadow: 0 0 15px -3px rgba(212, 175, 55, 0.12);
 }
 
 .gold-gradient-text {
-  background: linear-gradient(135deg, #FFF6D5 0%, #D4AF37 50%, #AA771C 100%);
+  background: linear-gradient(135deg, #fff6d5 0%, #d4af37 55%, #b58927 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .gold-border-gradient {
-  border-image: linear-gradient(135deg, rgba(212, 175, 55, 0.5), rgba(212, 175, 55, 0.1)) 1;
+  border-image: linear-gradient(135deg, rgba(212, 175, 55, 0.45), rgba(212, 175, 55, 0.1)) 1;
 }
 
 .dark-grid-pattern {
   background-size: 32px 32px;
-  background-image: 
+  background-image:
     linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

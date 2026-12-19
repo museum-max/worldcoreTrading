@@ -19,10 +19,16 @@ export default defineConfig(() => {
       rolldownOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules/firebase')) return 'vendor-firebase';
-            if (id.includes('node_modules/d3')) return 'vendor-d3';
-            if (id.includes('node_modules/lightweight-charts')) return 'vendor-charts';
-            if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/firebase/')) return 'vendor-firebase';
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'vendor-react';
+            if (id.includes('/jspdf/') || id.includes('/jspdf-autotable/') || id.includes('/html2canvas/') || id.includes('/dompurify/')) return 'vendor-export';
+            if (id.includes('/@noble/')) return 'vendor-crypto';
+            if (id.includes('/qrcode/')) return 'vendor-qr';
+            if (id.includes('/d3')) return 'vendor-d3';
+            if (id.includes('/lightweight-charts/')) return 'vendor-charts';
+            if (id.includes('/lucide-react/')) return 'vendor-icons';
+            return undefined;
           },
         },
       },

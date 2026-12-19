@@ -6,6 +6,7 @@ export interface UserProfile {
   photoURL?: string;
   role: 'user' | 'admin';
   walletAddress?: string;
+  tronAddress?: string;
   ctContractAddress?: string;
   demoUsdBalance: string;
   demoEthBalance: string;
@@ -95,7 +96,8 @@ export type PageView =
   | 'about'
   | 'alerts'
   | 'nfts'
-  | 'token';
+  | 'token'
+  | 'tron';
 
 export interface NftItem {
   id: string;

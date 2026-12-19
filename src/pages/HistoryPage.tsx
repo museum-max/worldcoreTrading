@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Clock, Download, FileSpreadsheet, Search, Calendar, Copy, Check } from 'lucide-react';
+import { Clock, Download, FileSpreadsheet, FileText, Search, Calendar, Copy, Check, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTrading } from '../context/TradingContext.tsx';
 import { UserNft } from '../types/index.ts';
@@ -11,11 +11,13 @@ import {
   exportTransactionHistoryCsv,
   exportCompleteTaxReportCsv,
 } from '../utils/csvExport.ts';
+import { exportTransactionHistoryPdf } from '../utils/pdfExport.ts';
 
 export const HistoryPage: React.FC = () => {
   const { user, loading: authLoading, getAuthHeader } = useAuth();
   const { orders, markets, addToast, cancelOrder } = useTrading();
   const [filterSide, setFilterSide] = useState<'all' | 'buy' | 'sell'>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'filled' | 'open' | 'cancelled'>('all');
   const [search, setSearch] = useState<string>('');
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
@@ -23,6 +25,7 @@ export const HistoryPage: React.FC = () => {
   const [claimedRewards, setClaimedRewards] = useState<ClaimedRewardRecord[]>([]);
   const [userNfts, setUserNfts] = useState<UserNft[]>([]);
   const [copiedId, setCopiedId] = useState<string | number | null>(null);
+  const [exportingPdf, setExportingPdf] = useState<boolean>(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -80,11 +83,12 @@ export const HistoryPage: React.FC = () => {
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
       if (filterSide !== 'all' && o.side !== filterSide) return false;
+      if (filterStatus !== 'all' && o.status !== filterStatus) return false;
       if (search && !o.symbol.toLowerCase().includes(search.toLowerCase())) return false;
       if (!isWithinDateRange(o.createdAt)) return false;
       return true;
     });
-  }, [orders, filterSide, search, startDate, endDate]);
+  }, [orders, filterSide, filterStatus, search, startDate, endDate]);
 
   const filteredRewards = useMemo(() => {
     if (!includeExtras || filterSide === 'sell') return [];
@@ -115,14 +119,15 @@ export const HistoryPage: React.FC = () => {
   const ethPrice = markets.find((m) => m.symbol === 'ETH/USDT')?.price || 3410.8;
 
   const accountMeta = {
-    accountName: user?.displayName || 'Institutional Trader',
+    accountName: user?.displayName || 'Personal Account',
     email: user?.email,
     uid: user?.uid,
     walletAddress: user?.walletAddress,
+    tronAddress: user?.tronAddress,
   };
 
   const buildFilterSummary = () => {
-    const parts = [`Side: ${filterSide.toUpperCase()}`];
+    const parts = [`Side: ${filterSide.toUpperCase()}`, `Status: ${filterStatus.toUpperCase()}`];
     if (search) parts.push(`Query: ${search}`);
     if (startDate || endDate) parts.push(`Range: ${startDate || '...'} to ${endDate || '...'}`);
     if (includeExtras) parts.push('Includes Rewards & NFTs');
@@ -144,9 +149,34 @@ export const HistoryPage: React.FC = () => {
 
     addToast(
       'success',
-      'Transaction Ledger Exported',
+      'Transaction Ledger CSV Exported',
       `Downloaded ${res.filename} (${res.rowCount} tax-ready rows).`
     );
+  };
+
+  const handleExportTransactionsPDF = () => {
+    const totalCount = filteredOrders.length + filteredRewards.length + filteredNfts.length;
+    if (totalCount === 0) return;
+    setExportingPdf(true);
+    try {
+      const res = exportTransactionHistoryPdf({
+        orders: filteredOrders,
+        rewards: filteredRewards,
+        nfts: filteredNfts,
+        ctPriceUsd: ctPrice,
+        account: accountMeta,
+        filterSummary: buildFilterSummary(),
+      });
+      addToast(
+        'success',
+        'PDF Statement Exported',
+        `Downloaded ${res.filename} (${res.rowCount} records across ${res.pageCount} page${res.pageCount === 1 ? '' : 's'}).`
+      );
+    } catch (err: any) {
+      addToast('error', 'PDF Export Failed', err?.message || 'Unable to generate PDF statement.');
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   const handleExportFullTaxReportCSV = () => {
@@ -228,22 +258,39 @@ export const HistoryPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
           <button
+            type="button"
             onClick={handleExportTransactionsCSV}
             disabled={totalExportableRecords === 0}
             className="px-4 py-2 bg-[#121A2A] hover:bg-[#1A253C] border border-[#D4AF37]/40 text-[#D4AF37] font-mono text-xs rounded-xl flex items-center gap-2 transition-all disabled:opacity-50"
-            title="Export filtered transactions with cost basis, proceeds & tax event classification"
+            title="Export filtered paper trading & transaction table as RFC-4180 CSV"
           >
             <Download className="w-4 h-4" />
-            <span>Export Transactions CSV</span>
+            <span>Export CSV</span>
           </button>
 
           <button
+            type="button"
+            onClick={handleExportTransactionsPDF}
+            disabled={totalExportableRecords === 0 || exportingPdf}
+            className="px-4 py-2 bg-[#121A2A] hover:bg-[#1A253C] border border-sky-400/40 text-sky-300 font-mono text-xs rounded-xl flex items-center gap-2 transition-all disabled:opacity-50"
+            title="Download formatted PDF statement of your filtered paper trading & transaction table"
+          >
+            {exportingPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileText className="w-4 h-4" />
+            )}
+            <span>{exportingPdf ? 'Generating PDF...' : 'Export PDF'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportFullTaxReportCSV}
             className="px-4 py-2 bg-gradient-to-r from-[#D4AF37] to-[#F59E0B] hover:from-[#E6BE44] hover:to-[#FBBF24] text-black font-mono font-bold text-xs rounded-xl shadow-lg shadow-[#D4AF37]/20 flex items-center gap-2 transition-all"
             title="Export combined Portfolio Performance (30D), Holdings Valuation & Transaction Ledger"
           >
             <FileSpreadsheet className="w-4 h-4" />
-            <span>Export Full Tax Report</span>
+            <span>Full Tax Report CSV</span>
           </button>
         </div>
       </div>
@@ -268,8 +315,8 @@ export const HistoryPage: React.FC = () => {
           </span>
         </div>
         <div className="p-4 bg-[#090D14] border border-[#1A2234] rounded-xl">
-          <span className="text-gray-400 block text-[10px] uppercase">Tax Export Format</span>
-          <span className="text-2xl font-bold text-emerald-400 mt-1 block">RFC-4180 CSV Ready</span>
+          <span className="text-gray-400 block text-[10px] uppercase">Export Formats</span>
+          <span className="text-2xl font-bold text-emerald-400 mt-1 block">CSV &amp; PDF Ready</span>
         </div>
       </div>
 
@@ -289,6 +336,18 @@ export const HistoryPage: React.FC = () => {
               {s}
             </button>
           ))}
+
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value as 'all' | 'filled' | 'open' | 'cancelled')}
+            aria-label="Filter by order status"
+            className="px-2.5 py-1.5 rounded-lg bg-[#0D121D] border border-[#1A2234] text-gray-200 text-xs focus:outline-none focus:border-[#D4AF37]"
+          >
+            <option value="all">Status: All</option>
+            <option value="filled">Status: Filled</option>
+            <option value="open">Status: Open</option>
+            <option value="cancelled">Status: Cancelled</option>
+          </select>
 
           <label className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0D121D] border border-[#1A2234] text-gray-300 cursor-pointer ml-1">
             <input
@@ -353,7 +412,7 @@ export const HistoryPage: React.FC = () => {
             No simulated orders match your filter criteria.
             {(filteredRewards.length > 0 || filteredNfts.length > 0) && (
               <span className="block mt-2 text-[#D4AF37]">
-                {filteredRewards.length} claimed CT rewards and {filteredNfts.length} NFT records are ready for CSV export above.
+                {filteredRewards.length} claimed CT rewards and {filteredNfts.length} NFT records are ready for CSV / PDF export above.
               </span>
             )}
           </div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   TrendingUp,
   LayoutDashboard,
@@ -16,281 +16,333 @@ import {
   Info,
   Bell,
   Gem,
+  ChevronDown,
+  Send,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTrading } from '../context/TradingContext.tsx';
 import { PageView } from '../types/index.ts';
+import { SendWalletModal } from './SendWalletModal.tsx';
 
 export const Navbar: React.FC = () => {
-  const { user, isAdmin, logout } = useAuth();
+  const { user, isAdmin, logout, lastBalanceDelta } = useAuth();
   const {
     activePage,
     setActivePage,
     setAuthModalOpen,
-    markets,
     unreadAlertsCount,
     clearUnreadAlerts,
-    maintenanceMode,
   } = useTrading();
   const [profileOpen, setProfileOpen] = useState<boolean>(false);
+  const [moreOpen, setMoreOpen] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [sendModalOpen, setSendModalOpen] = useState<boolean>(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
 
-  const navItems: { id: PageView; label: string; icon: React.ReactNode; badge?: string }[] = [
-    { id: 'home', label: 'Overview', icon: <TrendingUp className="w-4 h-4" /> },
-    {
-      id: 'terminal',
-      label: 'Terminal',
-      icon: <LayoutDashboard className="w-4 h-4" />,
-      badge: maintenanceMode ? 'LOCKED' : undefined,
-    },
-    { id: 'markets', label: 'Markets', icon: <TrendingUp className="w-4 h-4" /> },
-    { id: 'alerts', label: 'Alerts', icon: <Bell className="w-4 h-4 text-[#D4AF37]" />, badge: unreadAlertsCount > 0 ? `${unreadAlertsCount}` : undefined },
-    { id: 'portfolio', label: 'Portfolio', icon: <Wallet className="w-4 h-4" /> },
-    { id: 'token', label: 'CT Token', icon: <Coins className="w-4 h-4 text-[#D4AF37]" />, badge: 'ERC-20' },
-    { id: 'rewards', label: 'CT Rewards', icon: <Sparkles className="w-4 h-4 text-[#D4AF37]" /> },
-    { id: 'nfts', label: 'NFT Vault', icon: <Gem className="w-4 h-4 text-[#D4AF37]" />, badge: 'NEW' },
-    { id: 'watchlist', label: 'Watchlist', icon: <Star className="w-4 h-4" /> },
-    { id: 'history', label: 'History', icon: <Clock className="w-4 h-4" /> },
-    ...(isAdmin ? [{ id: 'admin' as PageView, label: 'Admin', icon: <Shield className="w-4 h-4 text-[#D4AF37]" /> }] : []),
-    { id: 'about', label: 'About', icon: <Info className="w-4 h-4" /> },
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const primaryNavItems: { id: PageView; label: string }[] = [
+    { id: 'home', label: 'Desk' },
+    { id: 'terminal', label: 'Terminal' },
+    { id: 'markets', label: 'Markets' },
+    { id: 'portfolio', label: 'Portfolio' },
+    { id: 'token', label: 'CoreToken' },
   ];
 
+  const secondaryNavItems: { id: PageView; label: string; icon: React.ReactNode; badge?: string }[] = [
+    { id: 'tron', label: 'TRON Wallet', icon: <Wallet className="w-4 h-4 text-rose-400" /> },
+    { id: 'rewards', label: 'CT Rewards', icon: <Sparkles className="w-4 h-4 text-[#D4AF37]" /> },
+    { id: 'nfts', label: 'NFT Vault', icon: <Gem className="w-4 h-4 text-[#D4AF37]" /> },
+    { id: 'watchlist', label: 'Watchlist', icon: <Star className="w-4 h-4 text-slate-400" /> },
+    { id: 'alerts', label: 'Price Alerts', icon: <Bell className="w-4 h-4 text-slate-400" />, badge: unreadAlertsCount > 0 ? `${unreadAlertsCount}` : undefined },
+    { id: 'history', label: 'Trade History', icon: <Clock className="w-4 h-4 text-slate-400" /> },
+    ...(isAdmin ? [{ id: 'admin' as PageView, label: 'Admin Console', icon: <Shield className="w-4 h-4 text-[#D4AF37]" /> }] : []),
+    { id: 'about', label: 'About', icon: <Info className="w-4 h-4 text-slate-400" /> },
+  ];
+
+  const allMobileItems: { id: PageView; label: string; icon: React.ReactNode; badge?: string }[] = [
+    { id: 'home', label: 'My Desk', icon: <TrendingUp className="w-4 h-4" /> },
+    { id: 'terminal', label: 'Terminal', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'markets', label: 'Markets', icon: <TrendingUp className="w-4 h-4" /> },
+    { id: 'portfolio', label: 'Portfolio', icon: <Wallet className="w-4 h-4" /> },
+    { id: 'token', label: 'CoreToken', icon: <Coins className="w-4 h-4 text-[#D4AF37]" /> },
+    ...secondaryNavItems,
+  ];
+
+  const isSecondaryActive = secondaryNavItems.some((item) => item.id === activePage);
 
   const handleNav = (id: PageView) => {
     setActivePage(id);
     if (id === 'alerts') {
       clearUnreadAlerts();
     }
+    setMoreOpen(false);
+    setProfileOpen(false);
     setMobileMenuOpen(false);
   };
 
+  const displayFirstName = user?.displayName?.trim().split(/\s+/)[0] || user?.email?.split('@')[0] || 'Trader';
+
   return (
+    <>
     <header className="sticky top-0 z-40 w-full bg-[#07090E]/95 backdrop-blur-md border-b border-[#1A2234]">
-      {/* Top Ticker Marquee */}
-      <div className="hidden lg:flex items-center h-7 px-4 bg-[#0A0D14] border-b border-[#161C2A] overflow-hidden text-[11px] font-mono">
-        <div className="flex items-center gap-1 text-[#D4AF37] font-semibold pr-4 border-r border-[#161C2A]">
-          <Sparkles className="w-3 h-3" />
-          <span>MARKETS LIVE</span>
-        </div>
-        <div className="flex items-center gap-6 px-4 overflow-x-auto no-scrollbar whitespace-nowrap">
-          {markets.slice(0, 7).map((m) => (
-            <div
-              key={m.symbol}
-              onClick={() => {
-                setActivePage('terminal');
-              }}
-              className="flex items-center gap-2 cursor-pointer hover:text-white transition-colors"
-            >
-              <span className="text-gray-400">{m.symbol}</span>
-              <span className="text-white font-medium">
-                ${m.price.toLocaleString(undefined, { minimumFractionDigits: m.price < 10 ? 4 : 2 })}
-              </span>
-              <span className={m.change24h >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                {m.change24h >= 0 ? '+' : ''}
-                {m.change24h}%
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+        {/* Zone 1: Single-line Brand Wordmark */}
+        <button
+          type="button"
+          onClick={() => handleNav('home')}
+          className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 group"
+        >
+          <div className="w-8 h-8 rounded-lg overflow-hidden bg-black border border-[#D4AF37]/50 flex items-center justify-center shrink-0">
+            <img
+              src="/assets/aistudio/WorldCore_Sovereign_Relic__937021.png__1__a71ea953.jpg"
+              alt="Worlcore Trade"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover scale-110"
+            />
+          </div>
+          <span className="font-brand text-base sm:text-[17px] font-bold tracking-wider text-white whitespace-nowrap shrink-0">
+            WORLCORE <span className="text-[#D4AF37]">TRADE</span>
+          </span>
+        </button>
 
-      {/* Main Navigation Bar */}
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-        {/* Brand Logo & Tagline */}
-        <div className="flex items-center gap-4 xl:gap-5 min-w-0 flex-1">
-          <button
-            onClick={() => handleNav('home')}
-            className="flex items-center gap-3 text-left group transition-transform shrink-0"
-          >
-            {/* Black & Gold Institutional Crest */}
-            <div className="w-10 h-10 rounded-xl overflow-hidden bg-black border border-[#D4AF37]/60 flex items-center justify-center shadow-lg shadow-[#D4AF37]/20 group-hover:border-[#D4AF37] group-hover:shadow-[#D4AF37]/40 transition-all">
-              <img
-                src="/assets/aistudio/WorldCore_Sovereign_Relic__937021.png__1__a71ea953.jpg"
-                alt="WorldCore Logo"
-                className="w-full h-full object-cover scale-110"
-              />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-brand text-base sm:text-lg font-bold tracking-wider text-white">
-                  WORLCORE
-                </span>
-                <span className="font-brand text-base sm:text-lg font-bold tracking-wider text-[#D4AF37]">
-                  TRADE
-                </span>
-              </div>
-              <p className="text-[9px] uppercase tracking-widest text-[#94A3B8] font-mono">
-                The Future of Digital Trading
-              </p>
-            </div>
-          </button>
-
-          {/* Desktop Nav Links */}
-          <nav className="hidden xl:flex items-center gap-0.5 overflow-x-auto no-scrollbar min-w-0">
-            {navItems.map((item) => {
-              const isActive = activePage === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => handleNav(item.id)}
-                  className={`relative flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all ${
-                    isActive
-                      ? 'bg-[#161D2C] text-[#D4AF37] font-semibold border border-[#D4AF37]/30 shadow-sm'
-                      : 'text-gray-400 hover:text-white hover:bg-white/5'
-                  }`}
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                  {item.badge && (
-                    <span className="px-1 py-0.5 text-[9px] font-bold rounded bg-[#D4AF37] text-black">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Right Action Area */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          {/* CoreToken (CT) Wallet & Smart Contract Pill */}
-          <button
-            onClick={() => handleNav('token')}
-            title="CoreToken (CT) Wallet & ERC-20 Smart Contract"
-            className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-gradient-to-r from-[#182030] to-[#0E1422] border border-[#D4AF37]/40 rounded-lg hover:border-[#D4AF37] transition-all group"
-          >
-            <div className="w-6 h-6 rounded-full overflow-hidden border border-[#D4AF37]/60 shadow-sm shadow-[#D4AF37]/30 flex items-center justify-center bg-black shrink-0">
-              <img
-                src="/assets/aistudio/WorldCore_Sovereign_Relic__937021.png__1__a71ea953.jpg"
-                alt="CoreToken (CT)"
-                className="w-full h-full object-cover scale-110"
-              />
-            </div>
-            <div className="text-left font-mono">
-              <span className="text-[10px] text-gray-400 block leading-tight">CoreToken</span>
-              <span className="text-xs font-bold text-[#D4AF37] group-hover:text-white transition-colors">
-                {parseFloat(user?.demoCtBalance || '25000').toLocaleString()} CT
-              </span>
-            </div>
-          </button>
-
-          {/* Notification Bell with Triggered Alerts Badge */}
-          <button
-            onClick={() => handleNav('alerts')}
-            title="Price Alerts & Target Notifications"
-            className="relative p-2 bg-[#0D121D] border border-[#1A2234] hover:border-[#D4AF37]/50 rounded-lg text-gray-300 hover:text-[#D4AF37] transition-all"
-          >
-            <Bell className="w-4 h-4" />
-            {unreadAlertsCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center animate-pulse">
-                {unreadAlertsCount}
-              </span>
-            )}
-          </button>
-
-          {/* User Account / Connect Button */}
-          {user ? (
-            <div className="relative">
+        {/* Zone 2: Concise Single-Line Text Navigation */}
+        <nav className="hidden lg:flex items-center gap-6 text-sm font-medium">
+          {primaryNavItems.map((item) => {
+            const isActive = activePage === item.id;
+            return (
               <button
-                onClick={() => setProfileOpen(!profileOpen)}
-                className="flex items-center gap-2.5 px-3 py-1.5 bg-[#0D121D] border border-[#1A2234] hover:border-[#D4AF37]/50 rounded-lg transition-all"
+                key={item.id}
+                type="button"
+                onClick={() => handleNav(item.id)}
+                className={`relative py-1 whitespace-nowrap shrink-0 transition-colors ${
+                  isActive
+                    ? 'text-white font-semibold'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                {item.label}
+                {isActive && (
+                  <span className="absolute left-0 right-0 -bottom-[21px] h-[2px] bg-[#D4AF37]" />
+                )}
+              </button>
+            );
+          })}
+
+          <div ref={moreRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setMoreOpen((v) => !v)}
+              className={`relative flex items-center gap-1 py-1 whitespace-nowrap shrink-0 transition-colors ${
+                isSecondaryActive || moreOpen
+                  ? 'text-white font-semibold'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              <span>Tools</span>
+              {unreadAlertsCount > 0 && (
+                <span className="text-[11px] font-mono tabular-nums text-[#D4AF37]">
+                  ({unreadAlertsCount})
+                </span>
+              )}
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
+              {isSecondaryActive && (
+                <span className="absolute left-0 right-0 -bottom-[21px] h-[2px] bg-[#D4AF37]" />
+              )}
+            </button>
+
+            {moreOpen && (
+              <div className="absolute left-0 mt-4 w-56 bg-[#0D121D] border border-[#1E293B] rounded-xl shadow-2xl py-1.5 z-50">
+                {secondaryNavItems.map((item) => {
+                  const active = activePage === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleNav(item.id)}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[#161D2C] text-[#D4AF37]'
+                          : 'text-slate-300 hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </span>
+                      {item.badge && (
+                        <span className="text-[11px] font-mono tabular-nums text-rose-400 font-semibold">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </nav>
+
+        {/* Zone 3: Single Primary Action / Personal Account Control */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          {user ? (
+            <div ref={profileRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileOpen((v) => !v)}
+                className="flex items-center gap-2.5 pl-2 pr-3 py-1.5 bg-[#0D121D] border border-[#1E293B] hover:border-[#D4AF37]/50 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 {user.photoURL ? (
-                  <img src={user.photoURL} alt="Avatar" className="w-6 h-6 rounded-full border border-[#D4AF37]/40" />
+                  <img
+                    src={user.photoURL}
+                    alt={displayFirstName}
+                    referrerPolicy="no-referrer"
+                    className="w-7 h-7 rounded-full border border-[#D4AF37]/40 object-cover"
+                  />
                 ) : (
-                  <div className="w-6 h-6 rounded-full bg-[#1A2338] border border-[#D4AF37]/40 flex items-center justify-center text-[#D4AF37] text-xs font-bold">
-                    {user.displayName?.charAt(0) || 'U'}
+                  <div className="w-7 h-7 rounded-full bg-[#1A2338] border border-[#D4AF37]/40 flex items-center justify-center text-[#D4AF37] text-xs font-bold">
+                    {displayFirstName.charAt(0).toUpperCase()}
                   </div>
                 )}
-                <div className="hidden md:block text-left font-mono">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-semibold text-white truncate max-w-[110px]">
-                      {user.displayName || 'Trader'}
-                    </span>
-                    {isAdmin && (
-                      <span className="text-[9px] px-1 py-0.5 rounded bg-[#D4AF37]/20 text-[#D4AF37] font-bold">
-                        ADMIN
+                <div className="hidden sm:block text-left">
+                  <div className="text-xs font-semibold text-white leading-tight truncate max-w-[110px]">
+                    {displayFirstName}
+                  </div>
+                  <div
+                    className={`text-[11px] font-mono tabular-nums leading-tight transition-colors duration-300 ${
+                      lastBalanceDelta && lastBalanceDelta.usd > 0
+                        ? 'text-emerald-300 font-semibold'
+                        : lastBalanceDelta && lastBalanceDelta.usd < 0
+                        ? 'text-rose-300 font-semibold'
+                        : 'text-emerald-400'
+                    }`}
+                  >
+                    ${parseFloat(user.demoUsdBalance || '100000').toLocaleString()}
+                    {lastBalanceDelta && Math.abs(lastBalanceDelta.usd) > 0 && (
+                      <span className="ml-1 text-[10px]">
+                        ({lastBalanceDelta.usd > 0 ? '+' : ''}
+                        {lastBalanceDelta.usd.toLocaleString(undefined, { maximumFractionDigits: 2 })})
                       </span>
                     )}
                   </div>
-                  <span className="text-[10px] text-emerald-400">
-                    ${parseFloat(user.demoUsdBalance || '100000').toLocaleString()}
-                  </span>
                 </div>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
               </button>
 
-              {/* Profile Dropdown */}
               {profileOpen && (
-                <div className="absolute right-0 mt-2 w-64 bg-[#0D121D] border border-[#1A2234] rounded-xl shadow-2xl py-2 z-50 divide-y divide-[#1A2234]">
-                  <div className="px-4 py-2.5">
-                    <p className="text-xs font-semibold text-white">{user.displayName || 'Institutional Trader'}</p>
-                    <p className="text-[11px] font-mono text-gray-400 truncate">{user.email || user.walletAddress}</p>
-                    <div className="mt-2 flex items-center justify-between text-[11px] font-mono bg-[#07090E] p-2 rounded border border-[#1A2234]">
-                      <span className="text-gray-400">Demo USD:</span>
-                      <span className="text-emerald-400 font-bold">
+                <div className="absolute right-0 mt-2.5 w-64 bg-[#0D121D] border border-[#1E293B] rounded-xl shadow-2xl py-2 z-50 divide-y divide-[#1A2234]">
+                  <div className="px-4 py-2.5 space-y-2">
+                    <div>
+                      <p className="text-xs font-semibold text-white truncate">
+                        {user.displayName || 'Personal Account'}
+                      </p>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        {user.email || user.walletAddress}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums pt-1">
+                      <span className="text-slate-400">Cash Balance</span>
+                      <span className="text-emerald-400 font-semibold">
                         ${parseFloat(user.demoUsdBalance || '100000').toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                      <span className="text-slate-400">CoreToken</span>
+                      <span className="text-[#D4AF37] font-semibold">
+                        {parseFloat(user.demoCtBalance || '25000').toLocaleString()} CT
                       </span>
                     </div>
                   </div>
 
                   <div className="py-1">
                     <button
+                      type="button"
                       onClick={() => {
-                        handleNav('profile');
+                        setSendModalOpen(true);
                         setProfileOpen(false);
                       }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10 transition-colors font-semibold"
+                    >
+                      <Send className="w-4 h-4" />
+                      Send Demo Credits
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNav('profile')}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
                     >
                       <User className="w-4 h-4 text-[#D4AF37]" />
-                      Account & Web3 Status
+                      Profile & Wallets
                     </button>
                     <button
-                      onClick={() => {
-                        handleNav('portfolio');
-                        setProfileOpen(false);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+                      type="button"
+                      onClick={() => handleNav('tron')}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
                     >
-                      <Wallet className="w-4 h-4 text-[#D4AF37]" />
-                      Simulated Portfolio
+                      <Wallet className="w-4 h-4 text-rose-400" />
+                      TRON Wallet
                     </button>
                     <button
-                      onClick={() => {
-                        handleNav('settings');
-                        setProfileOpen(false);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+                      type="button"
+                      onClick={() => handleNav('alerts')}
+                      className="w-full flex items-center justify-between px-4 py-2 text-xs text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
                     >
-                      <SettingsIcon className="w-4 h-4 text-gray-400" />
-                      Platform Settings
+                      <span className="flex items-center gap-2.5">
+                        <Bell className="w-4 h-4 text-slate-400" />
+                        Price Alerts
+                      </span>
+                      {unreadAlertsCount > 0 && (
+                        <span className="text-[11px] font-mono tabular-nums text-rose-400 font-semibold">
+                          {unreadAlertsCount}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNav('settings')}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
+                    >
+                      <SettingsIcon className="w-4 h-4 text-slate-400" />
+                      Settings
                     </button>
                     {isAdmin && (
                       <button
-                        onClick={() => {
-                          handleNav('admin');
-                          setProfileOpen(false);
-                        }}
+                        type="button"
+                        onClick={() => handleNav('admin')}
                         className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10 transition-colors font-medium"
                       >
-                        <Shield className="w-4 h-4 text-[#D4AF37]" />
-                        Admin Operations Panel
+                        <Shield className="w-4 h-4" />
+                        Admin Console
                       </button>
                     )}
                   </div>
 
                   <div className="py-1">
                     <button
+                      type="button"
                       onClick={() => {
                         setAuthModalOpen(true);
                         setProfileOpen(false);
                       }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10 transition-colors font-medium"
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
                     >
-                      <Sparkles className="w-4 h-4" />
-                      Register / Switch Account
+                      <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+                      Switch Account
                     </button>
                     <button
+                      type="button"
                       onClick={() => {
                         logout();
                         setProfileOpen(false);
@@ -298,7 +350,7 @@ export const Navbar: React.FC = () => {
                       className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-rose-400 hover:bg-rose-500/10 transition-colors"
                     >
                       <LogOut className="w-4 h-4" />
-                      Disconnect / Sign Out
+                      Sign Out
                     </button>
                   </div>
                 </div>
@@ -306,50 +358,70 @@ export const Navbar: React.FC = () => {
             </div>
           ) : (
             <button
+              type="button"
               onClick={() => setAuthModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-[#D4AF37] to-[#F59E0B] hover:from-[#E6BE44] hover:to-[#FBBF24] text-black font-semibold text-xs rounded-lg shadow-lg shadow-[#D4AF37]/20 transition-all font-mono"
+              className="px-4 py-2 bg-[#D4AF37] hover:bg-[#E5C150] text-black font-semibold text-xs sm:text-sm rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <Wallet className="w-4 h-4" />
-              <span>Register / Sign In</span>
+              Sign In
             </button>
           )}
 
-          {/* Mobile Menu Toggle */}
+          {/* Mobile Drawer Trigger */}
           <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="xl:hidden p-2 text-gray-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            className="lg:hidden p-2.5 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Drawer Menu */}
+      {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="xl:hidden bg-[#0A0D15] border-b border-[#1A2234] px-4 py-4 space-y-2">
-          {navItems.map((item) => (
+        <div className="lg:hidden bg-[#0A0D15] border-t border-[#1A2234] px-4 py-3 space-y-1 max-h-[75vh] overflow-y-auto">
+          {allMobileItems.map((item) => (
             <button
               key={item.id}
+              type="button"
               onClick={() => handleNav(item.id)}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                 activePage === item.id
-                  ? 'bg-[#161D2C] text-[#D4AF37] border border-[#D4AF37]/30 font-semibold'
-                  : 'text-gray-300 hover:bg-white/5'
+                  ? 'bg-[#161D2C] text-[#D4AF37] font-semibold'
+                  : 'text-slate-300 hover:bg-white/5'
               }`}
             >
-              <div className="flex items-center gap-2.5">
+              <span className="flex items-center gap-3">
                 {item.icon}
                 <span>{item.label}</span>
-              </div>
+              </span>
               {item.badge && (
-                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-[#D4AF37] text-black">
+                <span className="text-xs font-mono tabular-nums text-rose-400 font-semibold">
                   {item.badge}
                 </span>
               )}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => {
+              setSendModalOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            className="w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 mt-2 rounded-lg text-sm font-semibold bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#D4AF37] hover:bg-[#D4AF37]/20 transition-colors"
+          >
+            <Send className="w-4 h-4" />
+            <span>Send Demo Credits</span>
+          </button>
         </div>
       )}
     </header>
+    <SendWalletModal
+      open={sendModalOpen}
+      onClose={() => setSendModalOpen(false)}
+      initialAsset="CT"
+    />
+    </>
   );
 };

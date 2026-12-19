@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Globe,
   TrendingUp,
   TrendingDown,
   RefreshCw,
@@ -109,18 +108,14 @@ export const MarketNewsFeed: React.FC = () => {
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div>
-            <div className="flex items-center gap-2 text-xs font-mono text-[#D4AF37] uppercase tracking-wider mb-1">
-              <Globe className="w-4 h-4" />
-              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] text-emerald-400 font-bold ml-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                {isGrounded ? 'Google Search Grounded' : 'Institutional Market Wire'}
-              </span>
-            </div>
-            <h2 className="font-brand text-2xl sm:text-3xl font-extrabold text-white">
-              Institutional <span className="gold-gradient-text">News Wire</span>
+            <p className="text-xs font-mono text-slate-400 mb-1">
+              {isGrounded ? 'Google Search Grounded' : 'Market Wire'}
+            </p>
+            <h2 className="font-brand text-2xl sm:text-3xl font-bold text-white">
+              Market <span className="gold-gradient-text">Brief</span>
             </h2>
-            <p className="text-xs font-mono text-gray-400 mt-1">
-              Live intelligence aggregated via Google Search grounding across cryptocurrency and equity markets
+            <p className="text-xs text-slate-400 mt-1">
+              Live headlines aggregated across crypto and equity markets
             </p>
           </div>
 

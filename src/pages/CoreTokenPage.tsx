@@ -21,6 +21,7 @@ import {
   Cpu,
   Lock,
   SearchCheck,
+  Send,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTrading } from '../context/TradingContext.tsx';
@@ -40,11 +41,20 @@ import {
 import { SepoliaContractTools } from '../components/SepoliaContractTools.tsx';
 import { AccountContractDisplay } from '../components/AccountContractDisplay.tsx';
 import { CtStakingSection } from '../components/CtStakingSection.tsx';
+import { SendWalletModal, SendableAsset } from '../components/SendWalletModal.tsx';
 import { isCtTradeSymbol } from '../utils/ctContractAddress.ts';
 import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 
 export const CoreTokenPage: React.FC = () => {
-  const { user, web3Account, linkWeb3Wallet, getAuthHeader, updateCtContractLocally } = useAuth();
+  const {
+    user,
+    web3Account,
+    linkWeb3Wallet,
+    getAuthHeader,
+    updateCtContractLocally,
+    lastBalanceDelta,
+    lastBalanceUpdatedAt,
+  } = useAuth();
   const { addToast, setActivePage, setActiveSymbol, markets, orders } = useTrading();
 
   const [activeTab, setActiveTab] = useState<'wallet' | 'staking' | 'receive' | 'contract'>('wallet');
@@ -62,6 +72,16 @@ export const CoreTokenPage: React.FC = () => {
   const [provisioningCt, setProvisioningCt] = useState<boolean>(false);
   const [loadingCtContract, setLoadingCtContract] = useState<boolean>(false);
   const [hasCtTrades, setHasCtTrades] = useState<boolean>(false);
+  const [autoSync, setAutoSync] = useState<boolean>(true);
+  const [lastChainSyncAt, setLastChainSyncAt] = useState<string | null>(null);
+  const [onChainDelta, setOnChainDelta] = useState<{ eth: number; ct: number } | null>(null);
+  const [sendModalOpen, setSendModalOpen] = useState<boolean>(false);
+  const [sendInitialAsset, setSendInitialAsset] = useState<SendableAsset>('CT');
+
+  const openSendModal = (asset: SendableAsset = 'CT') => {
+    setSendInitialAsset(asset);
+    setSendModalOpen(true);
+  };
 
   const activeAddress = user?.walletAddress || web3Account?.address || '';
   const userCtContractAddress = user?.ctContractAddress || '';
@@ -72,25 +92,71 @@ export const CoreTokenPage: React.FC = () => {
   const demoEthBalance = parseFloat(user?.demoEthBalance || '10');
   const demoUsdBalance = parseFloat(user?.demoUsdBalance || '100000');
 
-  const loadTelemetry = async (targetContract: string = activeSepoliaContract) => {
-    setTelemetryLoading(true);
+  const loadTelemetry = async (targetContract: string = activeSepoliaContract, silent = false) => {
+    if (!silent) setTelemetryLoading(true);
     try {
       const data = await fetchSepoliaChainTelemetry(targetContract);
       setTelemetry(data);
       if (activeAddress) {
         const balances = await fetchWalletOnChainBalances(activeAddress, targetContract);
-        setOnChainBalances(balances);
+        setOnChainBalances((prev) => {
+          const dEth = Number((parseFloat(balances.ethBalance || '0') - parseFloat(prev.ethBalance || '0')).toFixed(6));
+          const dCt = Number((parseFloat(balances.ctOnChainBalance || '0') - parseFloat(prev.ctOnChainBalance || '0')).toFixed(4));
+          if (lastChainSyncAt && (Math.abs(dEth) > 0 || Math.abs(dCt) > 0)) {
+            setOnChainDelta({ eth: dEth, ct: dCt });
+          }
+          return balances;
+        });
       } else {
         setOnChainBalances({ ethBalance: '0.0000', ctOnChainBalance: '0.00' });
       }
+      setLastChainSyncAt(new Date().toLocaleTimeString([], { hour12: false }));
     } finally {
-      setTelemetryLoading(false);
+      if (!silent) setTelemetryLoading(false);
     }
   };
 
   useEffect(() => {
     loadTelemetry(activeSepoliaContract);
   }, [activeAddress, activeSepoliaContract]);
+
+  // Real-time visibility-aware Sepolia on-chain balance polling + MetaMask account/chain listeners
+  useEffect(() => {
+    if (!autoSync) return;
+    const poll = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      loadTelemetry(activeSepoliaContract, true);
+    };
+    const intervalId = window.setInterval(poll, 15000);
+    const onVisibility = () => {
+      if (!document.hidden) poll();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    const eth = typeof window !== 'undefined' ? (window as any).ethereum : null;
+    const onEthChange = () => {
+      loadTelemetry(activeSepoliaContract, true);
+    };
+    if (eth && typeof eth.on === 'function') {
+      eth.on('accountsChanged', onEthChange);
+      eth.on('chainChanged', onEthChange);
+    }
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (eth && typeof eth.removeListener === 'function') {
+        eth.removeListener('accountsChanged', onEthChange);
+        eth.removeListener('chainChanged', onEthChange);
+      }
+    };
+  }, [autoSync, activeAddress, activeSepoliaContract]);
+
+  useEffect(() => {
+    if (!onChainDelta) return;
+    const t = window.setTimeout(() => setOnChainDelta(null), 4500);
+    return () => window.clearTimeout(t);
+  }, [onChainDelta]);
 
   useEffect(() => {
     if (!user?.uid) return;
@@ -494,14 +560,33 @@ export const CoreTokenPage: React.FC = () => {
           </button>
         </div>
 
-        <button
-          onClick={() => loadTelemetry()}
-          disabled={telemetryLoading}
-          className="px-3 py-1.5 bg-[#090D14] hover:bg-[#141B2B] border border-[#1A2234] text-gray-300 rounded-xl flex items-center gap-1.5 transition-colors"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 text-[#D4AF37] ${telemetryLoading ? 'animate-spin' : ''}`} />
-          <span>Sync Sepolia RPC</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {lastChainSyncAt && (
+            <span className="text-[11px] text-gray-500 tabular-nums hidden sm:inline">
+              Synced {lastChainSyncAt}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setAutoSync((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+              autoSync
+                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                : 'bg-[#090D14] border-[#1A2234] text-gray-400 hover:text-white'
+            }`}
+            title="Toggle automatic 15-second Sepolia RPC balance sync"
+          >
+            {autoSync ? 'Live 15s' : 'Paused'}
+          </button>
+          <button
+            onClick={() => loadTelemetry()}
+            disabled={telemetryLoading}
+            className="px-3 py-1.5 bg-[#090D14] hover:bg-[#141B2B] border border-[#1A2234] text-gray-300 rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#D4AF37] ${telemetryLoading ? 'animate-spin' : ''}`} />
+            <span>Sync Now</span>
+          </button>
+        </div>
       </div>
 
       {/* TAB 1: WALLET & TELEMETRY */}
@@ -533,41 +618,105 @@ export const CoreTokenPage: React.FC = () => {
           <div className="lg:col-span-7 space-y-6">
             {/* Demo Paper Balances */}
             <div className="bg-[#090D14] border border-[#1A2234] rounded-2xl p-6 shadow-xl space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-brand text-lg font-bold text-white flex items-center gap-2">
                   <Coins className="w-5 h-5 text-[#D4AF37]" />
                   <span>Paper Ecosystem Wallet Ledger</span>
                 </h2>
-                <span className="px-2 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                  DEMO CREDITS ONLY
-                </span>
+                <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-mono">
+                  {lastBalanceUpdatedAt && (
+                    <span className="text-emerald-400 tabular-nums">
+                      Real-time · {new Date(lastBalanceUpdatedAt).toLocaleTimeString([], { hour12: false })}
+                    </span>
+                  )}
+                  <span className="text-amber-300">Demo credits only</span>
+                  <button
+                    type="button"
+                    onClick={() => openSendModal('CT')}
+                    className="px-3 py-1.5 bg-[#D4AF37] hover:bg-[#E5C150] text-black font-sans font-bold text-xs rounded-lg flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 font-mono">
-                <div className="p-4 bg-[#0D121D] border border-[#D4AF37]/30 rounded-xl">
-                  <span className="text-[10px] text-gray-400 uppercase block">CoreToken (CT)</span>
-                  <span className="text-xl font-bold text-[#D4AF37] mt-1 block">
-                    {demoCtBalance.toLocaleString()} CT
-                  </span>
-                  <span className="text-[11px] text-gray-400 block mt-1">
-                    ≈ ${(demoCtBalance * ctPrice).toLocaleString(undefined, { maximumFractionDigits: 2 })} Paper USD
-                  </span>
+                <div className="p-4 bg-[#0D121D] border border-[#D4AF37]/30 rounded-xl flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] text-gray-400 uppercase block">CoreToken (CT)</span>
+                      {lastBalanceDelta && Math.abs(lastBalanceDelta.ct) > 0 && (
+                        <span className={`text-[10px] font-bold tabular-nums ${lastBalanceDelta.ct > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {lastBalanceDelta.ct > 0 ? '+' : ''}{lastBalanceDelta.ct.toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xl font-bold text-[#D4AF37] mt-1 block tabular-nums">
+                      {demoCtBalance.toLocaleString()} CT
+                    </span>
+                    <span className="text-[11px] text-gray-400 block mt-1 tabular-nums">
+                      ≈ ${(demoCtBalance * ctPrice).toLocaleString(undefined, { maximumFractionDigits: 2 })} Paper USD
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openSendModal('CT')}
+                    className="self-start text-[11px] font-sans font-semibold text-[#D4AF37] hover:text-[#F3E5AB] flex items-center gap-1 transition-colors"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>Send CT</span>
+                  </button>
                 </div>
 
-                <div className="p-4 bg-[#0D121D] border border-[#1A2234] rounded-xl">
-                  <span className="text-[10px] text-gray-400 uppercase block">Demo Ethereum (ETH)</span>
-                  <span className="text-xl font-bold text-sky-400 mt-1 block">
-                    {demoEthBalance.toFixed(4)} ETH
-                  </span>
-                  <span className="text-[11px] text-gray-400 block mt-1">Simulated Pair Collateral</span>
+                <div className="p-4 bg-[#0D121D] border border-[#1A2234] rounded-xl flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] text-gray-400 uppercase block">Demo Ethereum (ETH)</span>
+                      {lastBalanceDelta && Math.abs(lastBalanceDelta.eth) > 0 && (
+                        <span className={`text-[10px] font-bold tabular-nums ${lastBalanceDelta.eth > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {lastBalanceDelta.eth > 0 ? '+' : ''}{lastBalanceDelta.eth}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xl font-bold text-sky-400 mt-1 block tabular-nums">
+                      {demoEthBalance.toFixed(4)} ETH
+                    </span>
+                    <span className="text-[11px] text-gray-400 block mt-1">Simulated Pair Collateral</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openSendModal('ETH')}
+                    className="self-start text-[11px] font-sans font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1 transition-colors"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>Send ETH</span>
+                  </button>
                 </div>
 
-                <div className="p-4 bg-[#0D121D] border border-[#1A2234] rounded-xl">
-                  <span className="text-[10px] text-gray-400 uppercase block">Demo Cash (USD)</span>
-                  <span className="text-xl font-bold text-emerald-400 mt-1 block">
-                    ${demoUsdBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })}
-                  </span>
-                  <span className="text-[11px] text-gray-400 block mt-1">Paper Trading Liquidity</span>
+                <div className="p-4 bg-[#0D121D] border border-[#1A2234] rounded-xl flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] text-gray-400 uppercase block">Demo Cash (USD)</span>
+                      {lastBalanceDelta && Math.abs(lastBalanceDelta.usd) > 0 && (
+                        <span className={`text-[10px] font-bold tabular-nums ${lastBalanceDelta.usd > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {lastBalanceDelta.usd > 0 ? '+' : ''}{lastBalanceDelta.usd.toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xl font-bold text-emerald-400 mt-1 block tabular-nums">
+                      ${demoUsdBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                    </span>
+                    <span className="text-[11px] text-gray-400 block mt-1">Paper Trading Liquidity</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openSendModal('USD')}
+                    className="self-start text-[11px] font-sans font-semibold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 transition-colors"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>Send USD</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -602,15 +751,29 @@ export const CoreTokenPage: React.FC = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="p-3.5 bg-[#0D121D] border border-[#1A2234] rounded-xl">
-                      <span className="text-[10px] text-gray-400 uppercase block">On-Chain SepoliaETH</span>
-                      <span className="text-lg font-bold text-white mt-1 block">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-gray-400 uppercase block">On-Chain SepoliaETH</span>
+                        {onChainDelta && Math.abs(onChainDelta.eth) > 0 && (
+                          <span className={`text-[10px] font-bold tabular-nums ${onChainDelta.eth > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {onChainDelta.eth > 0 ? '+' : ''}{onChainDelta.eth}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-lg font-bold text-white mt-1 block tabular-nums">
                         {onChainBalances.ethBalance} SepoliaETH
                       </span>
                       <span className="text-[10px] text-gray-500">Live eth_getBalance query</span>
                     </div>
                     <div className="p-3.5 bg-[#0D121D] border border-[#1A2234] rounded-xl">
-                      <span className="text-[10px] text-gray-400 uppercase block">On-Chain CT balanceOf()</span>
-                      <span className="text-lg font-bold text-[#D4AF37] mt-1 block">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-gray-400 uppercase block">On-Chain CT balanceOf()</span>
+                        {onChainDelta && Math.abs(onChainDelta.ct) > 0 && (
+                          <span className={`text-[10px] font-bold tabular-nums ${onChainDelta.ct > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {onChainDelta.ct > 0 ? '+' : ''}{onChainDelta.ct}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-lg font-bold text-[#D4AF37] mt-1 block tabular-nums">
                         {onChainBalances.ctOnChainBalance} {telemetry?.onChainSymbol || 'CT'}
                       </span>
                       <span className="text-[10px] text-gray-500">Contract {formatShortAddress(activeSepoliaContract)}</span>
@@ -953,6 +1116,11 @@ export const CoreTokenPage: React.FC = () => {
           />
         </div>
       )}
+      <SendWalletModal
+        open={sendModalOpen}
+        onClose={() => setSendModalOpen(false)}
+        initialAsset={sendInitialAsset}
+      />
     </div>
   );
 };

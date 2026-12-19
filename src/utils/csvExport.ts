@@ -33,6 +33,7 @@ export interface PortfolioExportAccountMeta {
   email?: string;
   uid?: string;
   walletAddress?: string;
+  tronAddress?: string;
   currency?: string;
 }
 
@@ -234,7 +235,9 @@ function buildTransactionRows(options: {
         Number(pnl.toFixed(2)),
         isBuy ? 'Acquisition / Cost Basis' : 'Disposal / Gross Proceeds',
         ord.status.toUpperCase(),
-        'Simulated Paper Execution (Zero Real Financial Risk)',
+        ord.ctContractAddress
+          ? `Simulated Paper Execution | CT Contract: ${ord.ctContractAddress}`
+          : 'Simulated Paper Execution (Zero Real Financial Risk)',
       ],
     });
   }
@@ -342,7 +345,8 @@ export function exportTransactionHistoryCsv(options: {
     ['WORLCORE TRADE / ETHERPULSE — TAX & AUDIT TRANSACTION LEDGER'],
     ['Generated At (UTC)', nowIso],
     ['Account', account?.accountName || 'Institutional Trader', 'Email', account?.email || 'N/A'],
-    ['Wallet Address', account?.walletAddress || 'Not Linked', 'Filter Scope', filterSummary || 'All Records'],
+    ['EVM Wallet', account?.walletAddress || 'Not Linked', 'TRON Wallet', account?.tronAddress || 'Not Linked'],
+    ['Filter Scope', filterSummary || 'All Records'],
     ['Disclaimer', 'Simulated paper trading & ecosystem utility records. Not financial or legal tax advice.'],
     [],
     ledger.headers,

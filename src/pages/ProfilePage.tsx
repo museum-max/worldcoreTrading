@@ -20,6 +20,7 @@ import {
   getActiveSepoliaContractAddress,
 } from '../config/coreTokenContract.ts';
 import { TotpSecurityCard } from '../components/TotpSecurityCard.tsx';
+import { TronLinkWalletCard } from '../components/TronLinkWalletCard.tsx';
 
 export const ProfilePage: React.FC = () => {
   const { user, firebaseUser, web3Account, logout, connectWeb3Wallet, linkWeb3Wallet } = useAuth();
@@ -205,6 +206,9 @@ export const ProfilePage: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* TRON / TronLink Connector Wallet */}
+          <TronLinkWalletCard variant="compact" onOpenFullPage={() => setActivePage('tron')} />
 
           {/* Firebase Auth + TOTP Two-Factor Authentication */}
           <TotpSecurityCard />

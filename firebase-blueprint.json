@@ -11,6 +11,7 @@
         "photoURL": { "type": "string", "maxLength": 1024 },
         "role": { "type": "string", "enum": ["user", "admin"] },
         "walletAddress": { "type": "string", "maxLength": 64 },
+        "tronAddress": { "type": "string", "maxLength": 64, "pattern": "^$|^T[1-9A-HJ-NP-Za-km-z]{33}$" },
         "ctContractAddress": { "type": "string", "maxLength": 64 },
         "demoUsdBalance": { "type": "string", "maxLength": 32 },
         "demoEthBalance": { "type": "string", "maxLength": 32 },

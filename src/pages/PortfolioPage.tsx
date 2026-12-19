@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   X,
   CheckCircle2,
+  Send,
 } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { firestoreDb } from '../lib/firebase.ts';
@@ -20,6 +21,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useTrading } from '../context/TradingContext.tsx';
 import { PortfolioGrowthChart } from '../components/PortfolioGrowthChart.tsx';
 import { PortfolioLeaderboard } from '../components/PortfolioLeaderboard.tsx';
+import { SendWalletModal } from '../components/SendWalletModal.tsx';
 import { UserNft } from '../types/index.ts';
 import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
 import {
@@ -40,6 +42,7 @@ export const PortfolioPage: React.FC = () => {
   const [exportWindow, setExportWindow] = useState<7 | 14 | 30>(30);
   const [includeExtrasInExport, setIncludeExtrasInExport] = useState<boolean>(true);
   const [exportingCsv, setExportingCsv] = useState<boolean>(false);
+  const [sendModalOpen, setSendModalOpen] = useState<boolean>(false);
 
   const usdBalance = parseFloat(user?.demoUsdBalance || '100000.00');
   const ctBalance = parseFloat(user?.demoCtBalance || '25000.00');
@@ -87,7 +90,7 @@ export const PortfolioPage: React.FC = () => {
   ];
 
   const accountMeta = {
-    accountName: user?.displayName || 'Institutional Trader',
+    accountName: user?.displayName || 'Personal Account',
     email: user?.email,
     uid: user?.uid,
     walletAddress: user?.walletAddress,
@@ -283,6 +286,14 @@ export const PortfolioPage: React.FC = () => {
           >
             <Download className="w-4 h-4" />
             <span>Export Tax &amp; Performance CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSendModalOpen(true)}
+            className="px-4 py-2 bg-[#121A2A] hover:bg-[#1A253C] border border-sky-500/40 text-sky-300 font-mono text-xs rounded-xl flex items-center gap-2 transition-all whitespace-nowrap"
+          >
+            <Send className="w-4 h-4" />
+            <span>Send</span>
           </button>
           <button
             onClick={() => setDepositModalOpen(true)}
@@ -753,6 +764,11 @@ export const PortfolioPage: React.FC = () => {
           </div>
         </div>
       )}
+      <SendWalletModal
+        open={sendModalOpen}
+        onClose={() => setSendModalOpen(false)}
+        initialAsset="CT"
+      />
     </div>
   );
 };

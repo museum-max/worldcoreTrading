@@ -121,7 +121,7 @@ export const MarketSentimentWidget: React.FC = () => {
           <div className="flex items-center gap-3 font-mono text-xs">
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#06080E] border border-[#1A2234] text-gray-400">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>{sentiment.source === 'gemini-live' ? 'Live Gemini Model' : 'Institutional Baseline'}</span>
+              <span>{sentiment.source === 'gemini-live' ? 'Live Gemini Model' : 'Baseline Model'}</span>
               <span className="text-gray-600">•</span>
               <span className="text-gray-500">{lastRefreshed}</span>
             </div>

@@ -58,12 +58,13 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: isHmrEnabled,
-        ws: {
-          server: httpServer,
-          path: '/vite-hmr',
-          ...(isHttpsPreview ? { clientPort: 443 } : {}),
-        },
+        hmr: isHmrEnabled
+          ? {
+              server: httpServer,
+              path: '/vite-hmr',
+              ...(isHttpsPreview ? { clientPort: 443 } : {}),
+            }
+          : false,
         watch: isHmrEnabled ? {} : null,
       },
       appType: 'spa',

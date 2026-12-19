@@ -1,4 +1,4 @@
-import { db } from './index.ts';
+import { db, withDbRetry, isTransientDbError } from './index.ts';
 import { users, trades, watchlists, rewardCampaigns, userRewards, adminLogs, priceAlerts, platformSettings } from './schema.ts';
 import { eq, desc, and, isNull, ilike, or } from 'drizzle-orm';
 import { deriveUserCtContractAddress, isCtTradeSymbol } from '../utils/ctContractAddress.ts';
@@ -667,37 +667,62 @@ export interface PlatformMaintenanceState {
   updatedAt: string;
 }
 
+let cachedMaintenanceState: { value: PlatformMaintenanceState; expiresAt: number } | null = null;
+const MAINTENANCE_CACHE_TTL_MS = 15000;
+
 export async function getPlatformMaintenanceState(): Promise<PlatformMaintenanceState> {
+  const now = Date.now();
+  if (cachedMaintenanceState && now < cachedMaintenanceState.expiresAt) {
+    return cachedMaintenanceState.value;
+  }
+
   try {
-    const rows = await db
-      .select()
-      .from(platformSettings)
-      .where(eq(platformSettings.key, 'global'))
-      .limit(1);
+    const rows = await withDbRetry(() =>
+      db
+        .select()
+        .from(platformSettings)
+        .where(eq(platformSettings.key, 'global'))
+        .limit(1)
+    );
 
-    if (rows.length > 0) {
-      return {
-        maintenanceMode: Boolean(rows[0].maintenanceMode),
-        maintenanceMessage: rows[0].maintenanceMessage || DEFAULT_MAINTENANCE_MESSAGE,
-        updatedBy: rows[0].updatedBy || 'system',
-        updatedAt: rows[0].updatedAt ? rows[0].updatedAt.toISOString() : new Date().toISOString(),
-      };
-    }
+    const state: PlatformMaintenanceState =
+      rows.length > 0
+        ? {
+            maintenanceMode: Boolean(rows[0].maintenanceMode),
+            maintenanceMessage: rows[0].maintenanceMessage || DEFAULT_MAINTENANCE_MESSAGE,
+            updatedBy: rows[0].updatedBy || 'system',
+            updatedAt: rows[0].updatedAt ? rows[0].updatedAt.toISOString() : new Date().toISOString(),
+          }
+        : {
+            maintenanceMode: false,
+            maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
+            updatedBy: 'system',
+            updatedAt: new Date().toISOString(),
+          };
 
-    return {
-      maintenanceMode: false,
-      maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
-      updatedBy: 'system',
-      updatedAt: new Date().toISOString(),
-    };
+    cachedMaintenanceState = { value: state, expiresAt: now + MAINTENANCE_CACHE_TTL_MS };
+    return state;
   } catch (error) {
+    if (isTransientDbError(error)) {
+      const fallback = cachedMaintenanceState?.value || {
+        maintenanceMode: false,
+        maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
+        updatedBy: 'system',
+        updatedAt: new Date().toISOString(),
+      };
+      // Brief backoff before retrying DB to avoid hammering a waking Cloud SQL instance
+      cachedMaintenanceState = { value: fallback, expiresAt: now + 5000 };
+      return fallback;
+    }
     console.error('getPlatformMaintenanceState database query failed:', error);
-    return {
-      maintenanceMode: false,
-      maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
-      updatedBy: 'system',
-      updatedAt: new Date().toISOString(),
-    };
+    return (
+      cachedMaintenanceState?.value || {
+        maintenanceMode: false,
+        maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
+        updatedBy: 'system',
+        updatedAt: new Date().toISOString(),
+      }
+    );
   }
 }
 
@@ -713,33 +738,37 @@ export async function setPlatformMaintenanceState(options: {
   const now = new Date();
 
   try {
-    const result = await db
-      .insert(platformSettings)
-      .values({
-        key: 'global',
-        maintenanceMode: Boolean(options.enabled),
-        maintenanceMessage: cleanMessage,
-        updatedBy: options.updatedBy,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: platformSettings.key,
-        set: {
+    const result = await withDbRetry(() =>
+      db
+        .insert(platformSettings)
+        .values({
+          key: 'global',
           maintenanceMode: Boolean(options.enabled),
           maintenanceMessage: cleanMessage,
           updatedBy: options.updatedBy,
           updatedAt: now,
-        },
-      })
-      .returning();
+        })
+        .onConflictDoUpdate({
+          target: platformSettings.key,
+          set: {
+            maintenanceMode: Boolean(options.enabled),
+            maintenanceMessage: cleanMessage,
+            updatedBy: options.updatedBy,
+            updatedAt: now,
+          },
+        })
+        .returning()
+    );
 
     const row = result[0];
-    return {
+    const nextState: PlatformMaintenanceState = {
       maintenanceMode: Boolean(row.maintenanceMode),
       maintenanceMessage: row.maintenanceMessage,
       updatedBy: row.updatedBy,
       updatedAt: row.updatedAt ? row.updatedAt.toISOString() : now.toISOString(),
     };
+    cachedMaintenanceState = { value: nextState, expiresAt: Date.now() + MAINTENANCE_CACHE_TTL_MS };
+    return nextState;
   } catch (error: any) {
     console.error('setPlatformMaintenanceState database query failed:', error);
     throw new Error(error?.message || 'Failed to update platform maintenance settings.', { cause: error });

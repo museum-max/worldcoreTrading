@@ -91,6 +91,19 @@ export const INITIAL_MARKETS: Record<string, LiveMarketAsset> = {
     sparkline: [1.39, 1.41, 1.4, 1.45, 1.44, 1.5, 1.48],
     source: 'simulated',
   },
+  'TRX/USDT': {
+    symbol: 'TRX/USDT',
+    name: 'TRON',
+    category: 'crypto',
+    price: 0.245,
+    change24h: 2.85,
+    high24h: 0.254,
+    low24h: 0.236,
+    volume24h: 980000000,
+    marketCap: 21100000000,
+    sparkline: [0.236, 0.239, 0.241, 0.238, 0.243, 0.244, 0.245],
+    source: 'simulated',
+  },
   'NVDA/USD': {
     symbol: 'NVDA/USD',
     name: 'NVIDIA Corp',
@@ -164,6 +177,7 @@ const BINANCE_SYMBOL_MAP: Record<string, string> = {
   'SOL/USDT': 'SOLUSDT',
   'BNB/USDT': 'BNBUSDT',
   'XRP/USDT': 'XRPUSDT',
+  'TRX/USDT': 'TRXUSDT',
 };
 
 const COINGECKO_ID_MAP: Record<string, string> = {
@@ -172,6 +186,7 @@ const COINGECKO_ID_MAP: Record<string, string> = {
   solana: 'SOL/USDT',
   binancecoin: 'BNB/USDT',
   ripple: 'XRP/USDT',
+  tron: 'TRX/USDT',
 };
 
 const YAHOO_SYMBOL_MAP: Record<string, string> = {

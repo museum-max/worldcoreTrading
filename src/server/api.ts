@@ -60,6 +60,9 @@ import {
   getLiveRecentTrades,
   getLiveCandles,
 } from './marketFeed.ts';
+import { TronNetworkId } from '../config/tronNetwork.ts';
+import { isValidTronAddress } from '../utils/tronWallet.ts';
+import { fetchTronNetworkTelemetry, fetchTronAccountTelemetry } from './tronRpc.ts';
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -2032,6 +2035,70 @@ apiRouter.get('/leaderboard', optionalAuth, async (req: AuthRequest, res) => {
   } catch (error: any) {
     console.error('Error building paper trading leaderboard:', error);
     res.status(500).json({ error: error.message || 'Failed to load paper trading leaderboard' });
+  }
+});
+
+// TRON Read-Only FullNode Network Telemetry (Mainnet / Shasta / Nile)
+apiRouter.get('/tron/telemetry', async (req, res) => {
+  try {
+    const rawNet = typeof req.query.network === 'string' ? req.query.network.toLowerCase() : 'mainnet';
+    const network: TronNetworkId =
+      rawNet === 'shasta' || rawNet === 'nile' ? rawNet : 'mainnet';
+    const telemetry = await fetchTronNetworkTelemetry(network);
+    res.json(telemetry);
+  } catch (error: any) {
+    console.error('Error fetching TRON telemetry:', error);
+    res.status(500).json({ error: error.message || 'Failed to fetch TRON network telemetry' });
+  }
+});
+
+// TRON Read-Only Account, Resources (Bandwidth/Energy), TRC-20 & Recent TX Lookup
+apiRouter.get('/tron/account', async (req, res) => {
+  try {
+    const address = typeof req.query.address === 'string' ? req.query.address.trim() : '';
+    if (!isValidTronAddress(address)) {
+      return res.status(400).json({ error: 'Valid TRON Base58Check address (T...) is required' });
+    }
+    const rawNet = typeof req.query.network === 'string' ? req.query.network.toLowerCase() : 'mainnet';
+    const network: TronNetworkId =
+      rawNet === 'shasta' || rawNet === 'nile' ? rawNet : 'mainnet';
+    const customTrc20 =
+      typeof req.query.trc20 === 'string' && req.query.trc20.trim()
+        ? req.query.trc20.trim()
+        : undefined;
+
+    const data = await fetchTronAccountTelemetry(address, network, customTrc20);
+    res.json(data);
+  } catch (error: any) {
+    console.error('Error fetching TRON account telemetry:', error);
+    res.status(500).json({ error: error.message || 'Failed to inspect TRON account' });
+  }
+});
+
+// Record TronLink / TRON Watch-Only Wallet Binding Event
+apiRouter.post('/user/link-tron-wallet', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const uid = req.user!.uid;
+    const tronAddress = typeof req.body?.tronAddress === 'string' ? req.body.tronAddress.trim() : '';
+    const mode = req.body?.mode === 'tronlink' ? 'tronlink' : 'watch';
+    const network = typeof req.body?.network === 'string' ? req.body.network : 'mainnet';
+
+    if (tronAddress && !isValidTronAddress(tronAddress)) {
+      return res.status(400).json({ error: 'Invalid TRON Base58Check address (T...) format' });
+    }
+
+    await addAdminLog(
+      uid,
+      tronAddress ? 'TRON_WALLET_LINKED' : 'TRON_WALLET_DISCONNECTED',
+      tronAddress
+        ? `User ${uid} connected TRON (${network}) via ${mode}: ${tronAddress} (IP: ${req.ip || '127.0.0.1'}).`
+        : `User ${uid} disconnected TRON wallet (IP: ${req.ip || '127.0.0.1'}).`
+    );
+
+    res.json({ success: true, tronAddress, network, mode });
+  } catch (error: any) {
+    console.error('Error logging TRON wallet link:', error);
+    res.status(500).json({ error: error.message || 'Failed to record TRON wallet binding' });
   }
 });
 

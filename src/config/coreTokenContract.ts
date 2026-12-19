@@ -85,7 +85,7 @@ export interface SepoliaContractVerification {
   error?: string;
 }
 
-const SEPOLIA_CONTRACT_STORAGE_KEY = 'etherpulse_sepolia_ct_contract_v1';
+const SEPOLIA_CONTRACT_STORAGE_KEY = 'etherpulse_sepolia_ct_contract_v2';
 
 export const SAMPLE_VERIFIED_SEPOLIA_ERC20 = {
   address: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
@@ -116,9 +116,9 @@ export const CORETOKEN_SPEC = {
   symbol: 'CT',
   decimals: 18,
   standard: 'ERC-20 (OpenZeppelin v5.5.0 • Fixed Supply)',
-  // Valid EIP-55 checksummed contract address staged for Ethereum Sepolia Testnet
-  contractAddress: '0xc07E97021A8F4B2b8D1c63e4f8A91D52e7B3a901',
-  treasuryAddress: '0x71C8f79963503D002778a699B0CE433C2C5349a2',
+  // Fresh EIP-55 checksummed contract & treasury addresses staged for Ethereum Sepolia Testnet
+  contractAddress: '0x5DFd3437D974AA6747a5E2A78836148983bE4561',
+  treasuryAddress: '0x88A766A7a3Dfc1A80b4dC0Aed6986F160B3dA7cd',
   maxSupply: 100_000_000,
   circulatingDemoSupply: 18_450_000,
   chain: {

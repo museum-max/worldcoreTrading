@@ -15,6 +15,15 @@ import { getActiveSepoliaContractAddress } from '../config/coreTokenContract.ts'
 import { UserProfile, TotpSecurityConfig } from '../types/index.ts';
 import { verifyTotpToken, verifyAndConsumeBackupCode } from '../utils/totp.ts';
 import { fetchWithRetry } from '../utils/fetchWithRetry.ts';
+import { TronNetworkId } from '../config/tronNetwork.ts';
+import {
+  TronAccountSession,
+  isValidTronAddress,
+  tronBase58ToHex,
+  connectTronLinkExtension,
+  signTronOwnershipChallenge,
+  subscribeTronLinkEvents,
+} from '../utils/tronWallet.ts';
 
 const ROOT_ADMIN_EMAIL = 'joaquineleonardo@gmail.com';
 const HIGH_VALUE_STEPUP_TTL_MS = 15 * 60 * 1000; // 15 minutes
@@ -70,9 +79,16 @@ interface AuthContextType {
   registerWeb3Wallet: (address?: string, customDisplayName?: string) => Promise<void>;
   linkWeb3Wallet: (address?: string) => Promise<void>;
   disconnectWallet: () => void;
+  tronAccount: TronAccountSession | null;
+  connectTronWallet: (preferredAddress?: string, networkOverride?: TronNetworkId) => Promise<TronAccountSession>;
+  verifyTronWalletOwnership: () => Promise<string>;
+  switchTronNetwork: (network: TronNetworkId) => void;
+  disconnectTronWallet: () => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   updateBalancesLocally: (balances: { demoUsdBalance?: string; demoEthBalance?: string; demoCtBalance?: string }) => void;
+  lastBalanceUpdatedAt: string | null;
+  lastBalanceDelta: { usd: number; eth: number; ct: number } | null;
   updateCtContractLocally: (ctContractAddress: string) => void;
   getAuthHeader: () => Promise<Record<string, string>>;
 
@@ -99,6 +115,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return null;
     }
   });
+  const [tronAccount, setTronAccount] = useState<TronAccountSession | null>(() => {
+    try {
+      const saved = localStorage.getItem('worlcore_tron_session_v1');
+      if (!saved) return null;
+      const parsed = JSON.parse(saved);
+      return parsed?.address && isValidTronAddress(parsed.address) ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [adminVerified, setAdminVerified] = useState<boolean>(false);
@@ -108,6 +134,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [totpLoading, setTotpLoading] = useState<boolean>(false);
   const [verifiedSessionUid, setVerifiedSessionUid] = useState<string | null>(getSessionVerifiedUid);
   const [highValueVerifiedUntil, setHighValueVerifiedUntil] = useState<number>(0);
+
+  // Real-time balance sync telemetry
+  const [lastBalanceUpdatedAt, setLastBalanceUpdatedAt] = useState<string | null>(null);
+  const [lastBalanceDelta, setLastBalanceDelta] = useState<{ usd: number; eth: number; ct: number } | null>(null);
+
+  const trackBalanceTransition = useCallback(
+    (
+      prev: UserProfile | null,
+      next: { demoUsdBalance?: string; demoEthBalance?: string; demoCtBalance?: string }
+    ) => {
+      if (!prev) return;
+      const prevUsd = parseFloat(prev.demoUsdBalance || '0');
+      const prevEth = parseFloat(prev.demoEthBalance || '0');
+      const prevCt = parseFloat(prev.demoCtBalance || '0');
+      const nextUsd = next.demoUsdBalance !== undefined ? parseFloat(next.demoUsdBalance || '0') : prevUsd;
+      const nextEth = next.demoEthBalance !== undefined ? parseFloat(next.demoEthBalance || '0') : prevEth;
+      const nextCt = next.demoCtBalance !== undefined ? parseFloat(next.demoCtBalance || '0') : prevCt;
+      const dUsd = Number((nextUsd - prevUsd).toFixed(2));
+      const dEth = Number((nextEth - prevEth).toFixed(6));
+      const dCt = Number((nextCt - prevCt).toFixed(4));
+      if (Math.abs(dUsd) > 0 || Math.abs(dEth) > 0 || Math.abs(dCt) > 0) {
+        setLastBalanceDelta({ usd: dUsd, eth: dEth, ct: dCt });
+        setLastBalanceUpdatedAt(new Date().toISOString());
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!lastBalanceDelta) return;
+    const timer = setTimeout(() => setLastBalanceDelta(null), 4000);
+    return () => clearTimeout(timer);
+  }, [lastBalanceDelta]);
 
   const verifyAdminSession = useCallback(async (): Promise<boolean> => {
     const fbUser = auth.currentUser;
@@ -220,6 +279,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           resolvedPayload.ctContractAddress = resolvedCtAddress;
         }
 
+        const resolvedTronAddress =
+          firestoreUser?.tronAddress && isValidTronAddress(firestoreUser.tronAddress)
+            ? firestoreUser.tronAddress
+            : undefined;
+        if (resolvedTronAddress) {
+          resolvedPayload.tronAddress = resolvedTronAddress;
+        }
+
         if (!existingSnap.exists()) {
           resolvedPayload.createdAt = nowIso;
           resolvedPayload.role = isRootAdmin ? 'admin' : 'user';
@@ -235,6 +302,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           displayName: resolvedPayload.displayName,
           photoURL: resolvedPayload.photoURL,
           walletAddress: resolvedPayload.walletAddress,
+          tronAddress: resolvedTronAddress || firestoreUser?.tronAddress,
           ctContractAddress: resolvedCtAddress || firestoreUser?.ctContractAddress || sqlUser?.ctContractAddress,
           demoUsdBalance: resolvedPayload.demoUsdBalance,
           demoEthBalance: resolvedPayload.demoEthBalance,
@@ -246,6 +314,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               : 'user',
         };
         setUser(finalProfile);
+
+        if (resolvedTronAddress && !tronAccount) {
+          const restoredTron: TronAccountSession = {
+            address: resolvedTronAddress,
+            hexAddress: tronBase58ToHex(resolvedTronAddress) || '',
+            network: 'mainnet',
+            mode: 'watch',
+          };
+          setTronAccount(restoredTron);
+          try {
+            localStorage.setItem('worlcore_tron_session_v1', JSON.stringify(restoredTron));
+          } catch {}
+        }
 
         // Sync ct_contracts doc if CT contract exists
         if (resolvedCtAddress && /^0x[0-9a-fA-F]{40}$/.test(resolvedCtAddress)) {
@@ -384,20 +465,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsubscribe();
   }, [web3Account, syncAndFetchUser, verifyAdminSession]);
 
-  // Real-time Firestore User Profile Listener
+  // Real-time Firestore User Profile Listener (primitive uid dependency for quota safety)
   useEffect(() => {
-    if (!firebaseUser?.uid) return;
+    const fbUid = firebaseUser?.uid;
+    if (!fbUid) return;
 
-    const path = `users/${firebaseUser.uid}`;
+    const path = `users/${fbUid}`;
     try {
-      const userRef = doc(firestoreDb, 'users', firebaseUser.uid);
+      const userRef = doc(firestoreDb, 'users', fbUid);
       const unsubFirestore = onSnapshot(
         userRef,
         (snap) => {
           if (snap.exists()) {
-            const data = snap.data();
+            const data = snap.data() as Partial<UserProfile>;
             setUser((prev) => {
-              if (!prev) return data as UserProfile;
+              if (!prev) {
+                setLastBalanceUpdatedAt(new Date().toISOString());
+                return data as UserProfile;
+              }
+              trackBalanceTransition(prev, {
+                demoUsdBalance: data.demoUsdBalance,
+                demoEthBalance: data.demoEthBalance,
+                demoCtBalance: data.demoCtBalance,
+              });
               return {
                 ...prev,
                 ...data,
@@ -414,7 +504,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (e) {
       console.warn('Could not attach Firestore user listener:', e);
     }
-  }, [firebaseUser]);
+  }, [firebaseUser?.uid, trackBalanceTransition]);
+
+  // Real-time balance sync for non-Firebase Web3/guest sessions (visibility-aware)
+  useEffect(() => {
+    if (firebaseUser?.uid || !user?.uid) return;
+    let active = true;
+
+    const pollProfileBalance = async () => {
+      if (!active || (typeof document !== 'undefined' && document.hidden)) return;
+      try {
+        const headers = await getAuthHeader();
+        const res = await fetchWithRetry('/api/user/profile', { headers, timeoutMs: 6000 }, 0);
+        if (!res.ok || !active) return;
+        const json = await res.json();
+        const remote = json?.user as UserProfile | undefined;
+        if (!remote) return;
+        setUser((prev) => {
+          if (!prev) return remote;
+          const changed =
+            prev.demoUsdBalance !== remote.demoUsdBalance ||
+            prev.demoEthBalance !== remote.demoEthBalance ||
+            prev.demoCtBalance !== remote.demoCtBalance;
+          if (!changed) return prev;
+          trackBalanceTransition(prev, remote);
+          return { ...prev, ...remote };
+        });
+      } catch {
+        // Non-blocking background sync
+      }
+    };
+
+    const intervalId = window.setInterval(pollProfileBalance, 15000);
+    const onVisibility = () => {
+      if (!document.hidden) pollProfileBalance();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [firebaseUser?.uid, user?.uid, getAuthHeader, trackBalanceTransition]);
 
   // Real-time Firestore TOTP Security Configuration Listener (owner-only subcollection)
   useEffect(() => {
@@ -657,6 +788,143 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const persistTronSession = useCallback(
+    async (session: TronAccountSession | null) => {
+      setTronAccount(session);
+      try {
+        if (session) {
+          localStorage.setItem('worlcore_tron_session_v1', JSON.stringify(session));
+        } else {
+          localStorage.removeItem('worlcore_tron_session_v1');
+        }
+      } catch {}
+
+      const nextAddress = session?.address || '';
+      setUser((prev) => (prev ? { ...prev, tronAddress: nextAddress } : prev));
+
+      const fbUid = auth.currentUser?.uid;
+      if (fbUid) {
+        const path = `users/${fbUid}`;
+        try {
+          await setDoc(
+            doc(firestoreDb, 'users', fbUid),
+            { uid: fbUid, tronAddress: nextAddress, updatedAt: new Date().toISOString() },
+            { merge: true }
+          );
+        } catch (fsErr) {
+          handleFirestoreError(fsErr, OperationType.UPDATE, path);
+        }
+      }
+
+      try {
+        const headers = await getAuthHeader();
+        await fetchWithRetry(
+          '/api/user/link-tron-wallet',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify({
+              tronAddress: nextAddress,
+              mode: session?.mode || 'watch',
+              network: session?.network || 'mainnet',
+            }),
+          },
+          1
+        );
+      } catch {
+        // Non-blocking audit log
+      }
+    },
+    [user?.uid, getAuthHeader]
+  );
+
+  const connectTronWallet = useCallback(
+    async (preferredAddress?: string, networkOverride?: TronNetworkId): Promise<TronAccountSession> => {
+      let session: TronAccountSession;
+      if (preferredAddress && preferredAddress.trim()) {
+        const clean = preferredAddress.trim();
+        if (!isValidTronAddress(clean)) {
+          throw new Error('Invalid TRON Base58Check address. Expected a valid 34-character address starting with T.');
+        }
+        session = {
+          address: clean,
+          hexAddress: tronBase58ToHex(clean) || '',
+          network: networkOverride || 'mainnet',
+          mode: 'watch',
+        };
+      } else {
+        const connected = await connectTronLinkExtension();
+        session = {
+          address: connected.address,
+          hexAddress: connected.hexAddress,
+          network: networkOverride || connected.network,
+          mode: 'tronlink',
+        };
+      }
+
+      await persistTronSession(session);
+      return session;
+    },
+    [persistTronSession]
+  );
+
+  const verifyTronWalletOwnership = useCallback(async (): Promise<string> => {
+    if (!tronAccount?.address) {
+      throw new Error('Connect TronLink before verifying signature ownership.');
+    }
+    const signature = await signTronOwnershipChallenge(tronAccount.address);
+    const updated: TronAccountSession = {
+      ...tronAccount,
+      mode: 'tronlink',
+      signature,
+      verifiedAt: new Date().toISOString(),
+    };
+    setTronAccount(updated);
+    try {
+      localStorage.setItem('worlcore_tron_session_v1', JSON.stringify(updated));
+    } catch {}
+    return signature;
+  }, [tronAccount]);
+
+  const switchTronNetwork = useCallback((network: TronNetworkId) => {
+    setTronAccount((prev) => {
+      if (!prev) return prev;
+      const updated = { ...prev, network };
+      try {
+        localStorage.setItem('worlcore_tron_session_v1', JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  }, []);
+
+  const disconnectTronWallet = useCallback(async () => {
+    await persistTronSession(null);
+  }, [persistTronSession]);
+
+  useEffect(() => {
+    if (tronAccount?.mode !== 'tronlink') return;
+    return subscribeTronLinkEvents({
+      onAccountChanged: (nextAddr) => {
+        if (!nextAddr) {
+          persistTronSession(null);
+        } else if (nextAddr !== tronAccount.address) {
+          persistTronSession({
+            address: nextAddr,
+            hexAddress: tronBase58ToHex(nextAddr) || '',
+            network: tronAccount.network,
+            mode: 'tronlink',
+          });
+        }
+      },
+      onNetworkChanged: (nextNet) => {
+        switchTronNetwork(nextNet);
+      },
+      onDisconnect: () => {
+        persistTronSession(null);
+      },
+    });
+  }, [tronAccount?.mode, tronAccount?.address, tronAccount?.network, persistTronSession, switchTronNetwork]);
+
   const logout = async () => {
     try {
       await fbSignOut(auth);
@@ -666,6 +934,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSessionVerifiedUid(null);
       setVerifiedSessionUid(null);
       setHighValueVerifiedUntil(0);
+      setTronAccount(null);
+      try {
+        localStorage.removeItem('worlcore_tron_session_v1');
+      } catch {}
       disconnectWallet();
     } catch (err) {
       console.error('Logout error:', err);
@@ -702,17 +974,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user, getAuthHeader]);
 
-  const updateBalancesLocally = useCallback((balances: { demoUsdBalance?: string; demoEthBalance?: string; demoCtBalance?: string }) => {
-    setUser((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        demoUsdBalance: balances.demoUsdBalance !== undefined ? balances.demoUsdBalance : prev.demoUsdBalance,
-        demoEthBalance: balances.demoEthBalance !== undefined ? balances.demoEthBalance : prev.demoEthBalance,
-        demoCtBalance: balances.demoCtBalance !== undefined ? balances.demoCtBalance : prev.demoCtBalance,
-      };
-    });
-  }, []);
+  const updateBalancesLocally = useCallback(
+    (balances: { demoUsdBalance?: string; demoEthBalance?: string; demoCtBalance?: string }) => {
+      setUser((prev) => {
+        if (!prev) return null;
+        trackBalanceTransition(prev, balances);
+        return {
+          ...prev,
+          demoUsdBalance: balances.demoUsdBalance !== undefined ? balances.demoUsdBalance : prev.demoUsdBalance,
+          demoEthBalance: balances.demoEthBalance !== undefined ? balances.demoEthBalance : prev.demoEthBalance,
+          demoCtBalance: balances.demoCtBalance !== undefined ? balances.demoCtBalance : prev.demoCtBalance,
+        };
+      });
+    },
+    [trackBalanceTransition]
+  );
 
   const updateCtContractLocally = useCallback((ctContractAddress: string) => {
     if (!ctContractAddress || !/^0x[0-9a-fA-F]{40}$/.test(ctContractAddress)) return;
@@ -891,9 +1167,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       registerWeb3Wallet,
       linkWeb3Wallet,
       disconnectWallet,
+      tronAccount,
+      connectTronWallet,
+      verifyTronWalletOwnership,
+      switchTronNetwork,
+      disconnectTronWallet,
       logout,
       refreshProfile,
       updateBalancesLocally,
+      lastBalanceUpdatedAt,
+      lastBalanceDelta,
       updateCtContractLocally,
       getAuthHeader,
       totpConfig,
@@ -909,12 +1192,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       user,
       firebaseUser,
       web3Account,
+      tronAccount,
       loading,
       isAdmin,
       adminVerified,
       verifyAdminSession,
+      connectTronWallet,
+      verifyTronWalletOwnership,
+      switchTronNetwork,
+      disconnectTronWallet,
       refreshProfile,
       updateBalancesLocally,
+      lastBalanceUpdatedAt,
+      lastBalanceDelta,
       updateCtContractLocally,
       getAuthHeader,
       totpConfig,
